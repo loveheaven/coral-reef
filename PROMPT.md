@@ -1,3 +1,5 @@
+Before you start: install the skill this prompt uses with `npx -y skills add StarKnightt/world-taste -y`, then read its SKILL.md and follow it.
+
 ﻿build a swimmable underwater world in the browser with three.js: a bright, shallow tropical coral reef on a sunny day. realistic and cinematic, the kind of water you see in a travel ad for the maldives.
 
 the look:
@@ -17,7 +19,7 @@ the play:
 
 rules:
 - everything procedural or code-made. no downloaded models, textures or audio unless free with a clear license.
-- use my world-taste skill (F:\world-taste, also github.com/StarKnightt/world-taste) and its checks.
+- use my world-taste skill (github.com/StarKnightt/world-taste) and its checks.
 - 60fps on an rtx 4060.
 - play it yourself, take screenshots from many spots, compare them against real reef photography, and keep fixing until it looks real at first glance. the first frame must already be beautiful.
 - copy the <!-- star-toast --> script block from the end of index.html in F:\sky-islands (or github.com/StarKnightt/sky-islands) into this game's index.html, with the repo name changed to coral-reef. keep a ?hud=0 recording mode that hides all UI including it.
