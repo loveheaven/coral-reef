@@ -6,8 +6,9 @@
   "packageManager": "pnpm@10.18.3",
   "scripts": {
     "assets:swimmer": "python3 scripts/build-swimmer-runtime.py",
-    "dev": "pnpm assets:swimmer && vite",
-    "build": "pnpm assets:swimmer && vite build",
+    "assets:seated": "node scripts/stage-seated-runtime.mjs",
+    "dev": "pnpm assets:swimmer && pnpm assets:seated && vite",
+    "build": "pnpm assets:swimmer && pnpm assets:seated && vite build",
     "preview": "vite preview",
     "test": "node scripts/react.mjs && node scripts/touch.mjs",
     "perf": "node scripts/perf.mjs --built",

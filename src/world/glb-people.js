@@ -8,6 +8,7 @@ import { ISLAND } from './layout.js';
 import { createSwimRoute } from './swim-route.js';
 import { waveHeight } from './waves.js';
 import swimmerAsset from '../../model/runtime/report.json';
+import seatedAsset from '../../model/runtime/seated-report.json';
 
 const V3 = () => new THREE.Vector3();
 
@@ -101,7 +102,7 @@ export async function createGlbPeople(yacht) {
   // --- seated on the yacht's aft sunpad ---
   const seated = [
     // Loaded orientation is already upright sitting with legs spread; skip the auto-stand-up rotation.
-    { url: '/model/bikini_woman_seated.glb?v=9a4794b71883', height: 0.85, x: -2.7, y: 2.06, z: 0.04, ry: -Math.PI / 2, upright: true },
+    { url: seatedAsset.url, height: 0.85, x: -2.7, y: 2.06, z: 0.04, ry: -Math.PI / 2, upright: true },
     // stern cockpit bench/sofa, facing the yacht's left side (model +Z), moved 1m toward the bow
     { url: '/model/floral_bikini_seated.glb', height: 0.95, x: 2.9, y: 0.97, z: -0.6, ry: 0 },
   ];

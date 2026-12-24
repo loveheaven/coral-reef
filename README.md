@@ -55,6 +55,12 @@ to R2 bucket `coral-reef-models` at `runtime/<generated filename>` before
 deploying the site. The previous animated-only source is preserved in Git
 history; its animation is also included in the full Swim source.
 
+The seated bikini model in Git is losslessly compressed. Dev/build also run
+`pnpm assets:seated` to stage its content-hashed GLB and `seated-report.json`
+in `model/runtime/`. Upload that hashed object before deploying. Keep the legacy
+R2 key `bikini_woman_seated.glb` uncompressed for cached clients without a Meshopt
+decoder; never overwrite a legacy URL with a decoder-incompatible asset.
+
 A push to `main` builds the site and publishes it to GitHub Pages
 ([workflow](.github/workflows/pages.yml)).
 
