@@ -128,8 +128,8 @@ export async function createGlbPeople(yacht) {
   // --- around the beach loungers ---
   const beach = [
     { url: '/model/emerald_green_bikini.glb', height: 1.66, along: -1.4, sea: -0.7, yaw: 2.3, patch: true },
-    { url: '/model/teal_bikini_model.glb', height: 1.9, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
-    { url: '/model/realistic_old_russian_guy_animated.glb', height: 1.85, along: 2.6, sea: -1.1, yaw: -0.3, patch: false }, // 1.85: a little shorter than the 1.9 m woman beside him
+    { url: '/model/teal_bikini_model.glb', height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
+    { url: '/model/realistic_old_russian_guy_animated.glb', height: 1.76, along: 2.6, sea: -1.1, yaw: -0.3, patch: false },
   ];
   for (const p of beach) {
     try {
