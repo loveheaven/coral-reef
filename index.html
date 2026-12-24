@@ -89,6 +89,7 @@
   .round svg .s { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .sound { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
   .overview { position: absolute; top: calc(66px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
+  .swash { position: absolute; top: calc(118px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); }
 
   /* ---------- touch screens ----------
      The page itself never moves: no scroll, pinch, double-tap zoom, pull-to-refresh, selection or long-press menu.
@@ -99,6 +100,7 @@
   .touch .hint b { font-size: 18px; }
   .touch .sound { top: calc(12px + env(safe-area-inset-top)); }
   .touch .overview { top: calc(62px + env(safe-area-inset-top)); }
+  .touch .swash { top: calc(112px + env(safe-area-inset-top)); }
   /* a touch over bright sand and sky needs a little more body than the desktop's glass */
   .touch .round { background: rgba(3, 44, 68, .46); box-shadow: 0 2px 14px rgba(0, 30, 50, .16); -webkit-tap-highlight-color: transparent; }
   .touch .round.held { background: rgba(3, 44, 68, .66); }

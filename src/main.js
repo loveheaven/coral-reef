@@ -16,8 +16,9 @@ import { createTurtle } from './life/turtle.js';
 import { createIndividuals } from './life/individuals.js';
 import { createSenses } from './life/senses.js';
 import { createMarineSnow, createParticlePool } from './fx/particles.js';
-import { createIsland } from './world/island.js';
+import { createIsland, setSwashEnabled } from './world/island.js';
 import { createGlbFauna } from './life/glb-fauna.js';
+import { createGlbPalms } from './world/glb-palms.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
@@ -106,6 +107,9 @@ async function main() {
   scene.add(glbFauna.group);
   systems.push(glbFauna);
 
+  const glbPalms = await createGlbPalms();
+  scene.add(glbPalms.group);
+
   const surface = createSurface();
   scene.add(surface.mesh);
   systems.push(surface);
@@ -122,6 +126,11 @@ async function main() {
   // Aerial overview (V): pull the camera up above the whole reef. The swimmer keeps its state underneath.
   let overview = false;
   const overviewState = { toggle() { overview = !overview; }, isActive: () => overview };
+  let swashEnabled = true;
+  const swashState = {
+    toggle() { swashEnabled = !swashEnabled; setSwashEnabled(swashEnabled); },
+    isActive: () => swashEnabled,
+  };
   let overviewMix = 0;
   const upAxis = new THREE.Vector3(0, 1, 0);
   const aerialTarget = new THREE.Vector3(15, 0, -45);
@@ -164,7 +173,7 @@ async function main() {
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
   const aerialMatrix = new THREE.Matrix4();
-  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState });
+  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, swash: swashState });
 
   let baseFov = 62;
   const resize = () => {

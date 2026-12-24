@@ -7,6 +7,7 @@ import { IS_TOUCH } from '../core/config.js';
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9H4z"/>';
 const ON = `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}<path class="s" d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.5 8.5 0 0 1 0 12"/></svg>`;
 const OFF = `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}<path class="s" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>`;
+const SWASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2 16c2.5-2 4-2 6.5 0s4 2 6.5 0 4-2 6.5 0"/><path class="s" d="M2 20c2.5-2 4-2 6.5 0s4 2 6.5 0 4-2 6.5 0"/><path class="s" d="M6 10c1.8-3.5 4-5 6-5s4.2 1.5 6 5"/></svg>';
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle class="s" cx="12" cy="12" r="2.6"/></svg>';
 const CHEVRON = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="${up ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
 
@@ -109,7 +110,7 @@ function createTouchControls({ root, swimmer }) {
   };
 }
 
-export function createHud({ swimmer, audio, overview }) {
+export function createHud({ swimmer, audio, overview, swash }) {
   const root = el('div', `hud${IS_TOUCH ? ' touch' : ''}`);
 
   const hint = el('div', 'hint', IS_TOUCH
@@ -148,6 +149,22 @@ export function createHud({ swimmer, audio, overview }) {
     root.append(view);
     addEventListener('keydown', (e) => {
       if (e.code === 'KeyV' && !e.repeat) { e.preventDefault(); overview.toggle(); labelView(); }
+    });
+  }
+
+  if (swash) {
+    const wave = el('button', 'round swash', SWASH);
+    const labelSwash = () => {
+      wave.setAttribute('aria-label', swash.isActive() ? 'Turn shoreline swash off' : 'Turn shoreline swash on');
+      wave.setAttribute('aria-pressed', String(swash.isActive()));
+      wave.title = `${swash.isActive() ? 'Shoreline swash on' : 'Shoreline swash off'} (B)`;
+    };
+    labelSwash();
+    wave.type = 'button';
+    wave.addEventListener('click', (e) => { e.stopPropagation(); swash.toggle(); labelSwash(); wave.blur(); });
+    root.append(wave);
+    addEventListener('keydown', (e) => {
+      if (e.code === 'KeyB' && !e.repeat) { e.preventDefault(); swash.toggle(); labelSwash(); }
     });
   }
 

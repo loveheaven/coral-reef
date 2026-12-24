@@ -2,13 +2,18 @@
 // on stilts along a jetty, a dhoni riding at anchor and terns overhead.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, vec2, vec3, color, attribute, uv, fract, positionWorld, positionLocal, mix, smoothstep, sin, texture,
+  Fn, vec2, vec3, color, attribute, uv, fract, positionWorld, positionLocal, mix, smoothstep, sin, cos, texture, uniform, float, abs,
 } from 'three/tsl';
 import { Mesher } from './mesher.js';
 import { rng, fbm2, fbm3, smooth } from '../core/noise.js';
 import { uniforms } from '../render/optics.js';
 import { detailTexture } from '../render/surface-detail.js';
 import { ISLAND } from './layout.js';
+
+// Wave phase for the shoreline swash painted on the island sand, and its on/off switch.
+const swashTime = uniform(0);
+const swashOn = uniform(1);
+export function setSwashEnabled(on) { swashOn.value = on ? 1 : 0; }
 import { waveHeight } from './waves.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -37,16 +42,35 @@ function ground(d, a, isle = ISLAND) {
   return Math.min(1.9, t * 14) + smooth(0.15, 0.6, t) * fbm2(d * 0.07, a * 6, 3) * 1.2;
 }
 
+function islandPalmSpot(angle, inner) {
+  const d = coastline(angle, ISLAND) * inner;
+  return { x: ISLAND.x + Math.cos(angle) * d, z: ISLAND.z + Math.sin(angle) * d, y: ground(d, angle, ISLAND) };
+}
+
+/** Four imported HD date palms: two fairly straight, two leaning, near the beach and the villas. */
+export const IMPORTED_PALM_SPOTS = (() => {
+  const reef = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
+  const jetty = Math.atan2(ISLAND.r * 0.78, ISLAND.r * 0.4);
+  return [
+    { ...islandPalmSpot(reef + 0.46, 0.80), yaw: 0.4, lean: 0.2, height: 8.0 },
+    { ...islandPalmSpot(reef - 0.38, 0.86), yaw: 1.3, lean: 0.04, height: 7.2 },
+    { ...islandPalmSpot(jetty + 0.22, 0.80), yaw: 2.2, lean: 0.24, height: 8.6 },
+    { ...islandPalmSpot(jetty - 0.28, 0.86), yaw: 0.2, lean: 0.05, height: 7.4 },
+  ];
+})();
+
 function islandGround(isle = ISLAND) {
-  const rings = 40, segments = 128;
-  const position = [], index = [], inland = [];
+  const rings = 56, segments = 160;
+  const position = [], index = [], inland = [], shore = [];
   for (let j = 0; j <= rings; j++) {
     const k = j / rings;
     for (let i = 0; i <= segments; i++) {
       const a = (i / segments) * Math.PI * 2;
-      const d = coastline(a, isle) * 1.12 * k;
+      const edge = coastline(a, isle);
+      const d = edge * 1.12 * k;
       position.push(isle.x + Math.cos(a) * d, ground(d, a, isle), isle.z + Math.sin(a) * d);
-      inland.push(1 - d / coastline(a, isle));
+      inland.push(1 - d / edge);
+      shore.push(d - edge); // metres seaward of the waterline (negative inland)
     }
   }
   const w = segments + 1;
@@ -59,17 +83,45 @@ function islandGround(isle = ISLAND) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setAttribute('aInland', new THREE.Float32BufferAttribute(inland, 1));
+  g.setAttribute('aShore', new THREE.Float32BufferAttribute(shore, 1));
   g.setIndex(index);
   g.computeVertexNormals();
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.colorNode = Fn(() => {
     const wp = positionWorld;
-    const grain = texture(detailTexture(), wp.xz.mul(0.35)).a;
-    const patch = texture(detailTexture(), wp.xz.mul(0.06)).b;
+    const det = detailTexture();
+    const grain = texture(det, wp.xz.mul(0.35)).a;
+    const patch = texture(det, wp.xz.mul(0.06)).b;
     const sand = mix(color('#e9ddbd'), color('#fbf3dc'), patch).mul(grain.mul(0.14).add(0.93));
     const wet = mix(color('#c8b48c'), sand, smoothstep(0.05, 0.55, wp.y));
     const soil = mix(color('#3e5a26'), color('#6d7a35'), patch);
-    return mix(wet, soil, smoothstep(0.13, 0.2, attribute('aInland', 'float').add(patch.sub(0.5).mul(0.1))));
+    const dry = mix(wet, soil, smoothstep(0.13, 0.2, attribute('aInland', 'float').add(patch.sub(0.5).mul(0.1))));
+
+    // ---- shoreline swash and retreat (after glsl-studies liquids/08) ----
+    // metres inland from the waterline (negative out at sea)
+    const inland = attribute('aShore', 'float').negate();
+    const fine = texture(det, wp.xz.mul(0.9)).a;
+    const bubble = texture(det, wp.xz.mul(2.8)).b;
+    const streak = texture(det, wp.xz.mul(0.23)).b;
+    const phase = swashTime.mul(1.12).add(patch.mul(1.6)).add(wp.x.mul(0.045)).add(wp.z.mul(0.03));
+    const run = float(2.05).add(sin(phase).mul(1.05)).add(sin(phase.mul(2.0)).mul(0.18));
+    const edgeWobble = fine.sub(0.5).mul(0.38).add(streak.sub(0.5)).mul(0.5);
+    const u = inland.add(edgeWobble);
+    const sheet = smoothstep(run.add(0.1), run.sub(0.32), u);
+    const lip = smoothstep(0.42, 0.0, abs(u.sub(run)));
+    const bubbleMask = smoothstep(0.32, 0.82, bubble.mul(0.55).add(fine.mul(0.45)));
+    const foam = lip.mul(bubbleMask.mul(0.75).add(0.25));
+    // Only paint on the beach: the underwater skirt (u < 0) keeps its plain sand
+    // so the shallow ring around the island still reads like the rest of the sea floor.
+    const beachMask = smoothstep(-0.45, 0.25, u);
+    const wetness = float(1.0).sub(smoothstep(0.0, 5.2, u.max(0.0))).mul(beachMask).mul(swashOn);
+    const darkSand = mix(dry, dry.mul(0.58), wetness);
+    const sheetOn = sheet.mul(beachMask).mul(swashOn);
+    const film = mix(darkSand.mul(0.76), color('#7ccbc7'), float(0.42));
+    const flooded = mix(darkSand, film, sheetOn);
+    const relic = smoothstep(0.55, 0.85, bubble).mul(lip).mul(cos(phase).negate().clamp(0, 1).mul(0.55).add(0.15)).mul(beachMask).mul(swashOn);
+    const foamOn = foam.mul(beachMask).mul(swashOn);
+    return mix(flooded, color('#f6f8f4'), foamOn.add(relic).min(1.0));
   })();
   return new THREE.Mesh(g, m);
 }
@@ -172,6 +224,8 @@ function vegetation(isle = ISLAND, { palmCount = 120, shrubCount = 340 } = {}) {
       q.setFromEuler(e.set(0, r() * 7, 0));
       const s = r.range(0.65, 1.25);
       m.compose(V(x, y - 0.2, z), q, V(s, s * r.range(0.9, 1.2), s));
+      // clear a few of the procedural palms where the imported GLB palms stand
+      if (IMPORTED_PALM_SPOTS.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < 5.5 * 5.5)) m.makeScale(0, 0, 0);
       trunk.setMatrixAt(i, m);
       leaves.setMatrixAt(i, m);
     }
@@ -574,6 +628,7 @@ export function createIsland() {
     boat,
     update(dt, time, camera) {
       const t = time;
+      swashTime.value = t;
       group.visible = camera.position.y > -1.6;
       if (!group.visible) return;
       const x = mooring.x + Math.sin(t * 0.05) * 0.8, z = mooring.z + Math.cos(t * 0.043) * 0.8;
