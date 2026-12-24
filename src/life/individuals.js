@@ -12,7 +12,8 @@ import { Fn, uniform, positionGeometry, float, vec3 } from 'three/tsl';
 import { fishGeometry, SHAPES } from './fish-geometry.js';
 import { fishMaterial, swimPose, finKind } from './fish-material.js';
 import { rng, clamp } from '../core/noise.js';
-import { seabed, reefness } from '../world/layout.js';
+import { seabed, reefness, ISLAND } from '../world/layout.js';
+import { islandShore } from '../world/island.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const X = V(1, 0, 0), UP = V(0, 1, 0);
@@ -335,6 +336,42 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
   });
   shark.mesh.castShadow = true;
 
+  // ---------- shallow blacktips just off the island beach ----------
+  // Three more blacktips patrol the shallows in front of the beach loungers.
+  const beachAngle = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
+  const shoreRadius = islandShore(beachAngle);
+  const shallowCentre = [
+    ISLAND.x + Math.cos(beachAngle) * (shoreRadius + 6.5),
+    ISLAND.z + Math.sin(beachAngle) * (shoreRadius + 6.5),
+  ];
+  const shoreDir = [Math.cos(beachAngle), Math.sin(beachAngle)];
+  const shoreTangent = [-shoreDir[1], shoreDir[0]];
+  const shallowSharks = [];
+  for (let i = 0; i < 3; i++) {
+    const loop = Array.from({ length: 5 }, (_, k) => {
+      const t = (k / 5) * Math.PI * 2 + i * 1.1;
+      const tangent = Math.cos(t) * 7.5;
+      const radial = Math.sin(t) * 3.2 + (i - 1) * 2.1;
+      const px = shallowCentre[0] + shoreTangent[0] * tangent + shoreDir[0] * radial;
+      const pz = shallowCentre[1] + shoreTangent[1] * tangent + shoreDir[1] * radial;
+      return V(px, Math.min(-0.55, seabed(px, pz) + 0.9), pz);
+    });
+    const nearShark = spawn('shark', 1.2 + i * 0.16, loop[i % loop.length].clone(), {
+      maxSpeed: 0.8, accel: 0.55, turn: 1.0,
+      think(f, dt) {
+        const s = f.state;
+        s.leg ??= i % loop.length;
+        f.target.copy(loop[s.leg % loop.length]);
+        f.target.y += Math.sin(ctx.time * 0.21 + i * 1.7) * 0.18;
+        f.target.y = Math.min(-0.55, Math.max(f.target.y, seabed(f.target.x, f.target.z) + f.size * 0.5));
+        f.speedScale = 1;
+        if (Math.hypot(f.mesh.position.x - f.target.x, f.mesh.position.z - f.target.z) < 2.2) s.leg = (s.leg + 1) % loop.length;
+      },
+    });
+    nearShark.mesh.castShadow = true;
+    shallowSharks.push(nearShark);
+  }
+
   // ---------- reactions ----------
   const away = V(), aside = V();
 
@@ -510,6 +547,7 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
     group,
     fishes,
     shark,
+    shallowSharks,
     /** cb(position) on every parrotfish bite. */
     onBite(cb) { listeners.push(cb); },
     update(dt, time, camera) {
@@ -518,16 +556,21 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
       ctx.camera = camera;
       if (senses) ctx.player = senses.player;
       else none.position.copy(camera.position);
+      // From the aerial overview the whole reef is far away: widen the cull
+      // range so fish stay visible instead of popping off, and always keep
+      // the sharks (the reef one and the shallow blacktips by the island).
+      const high = camera.position.y > 12;
+      const range = high ? 500 : 45;
       for (const f of fishes) {
-        const far = f.mesh.position.distanceToSquared(camera.position) > 45 * 45;
-        f.mesh.visible = !far;
-        // the shark keeps to its beat whether or not anyone is there to see it
-        if (far && f !== shark) continue;
+        const keep = f.species === 'shark';
+        const far = f.mesh.position.distanceToSquared(camera.position) > range * range;
+        f.mesh.visible = !far || keep;
+        if (far && !keep) continue;
         if (!react(f, dt, ctx)) f.think(f, dt, ctx);
         // helpers above write into shared scratch vectors, so nothing may hold on to one across fish
       }
       crowd(dt, ctx.player);
-      for (const f of fishes) if (f.mesh.visible || f === shark) move(f, dt);
+      for (const f of fishes) if (f.mesh.visible || f.species === 'shark') move(f, dt);
       if (senses) {
         senses.predator.position.copy(shark.mesh.position);
         senses.predator.course.copy(shark.velocity).normalize();

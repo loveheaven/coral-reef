@@ -17,6 +17,7 @@ import { createIndividuals } from './life/individuals.js';
 import { createSenses } from './life/senses.js';
 import { createMarineSnow, createParticlePool } from './fx/particles.js';
 import { createIsland } from './world/island.js';
+import { createGlbFauna } from './life/glb-fauna.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
@@ -101,6 +102,10 @@ async function main() {
   scene.add(island.group);
   systems.push(island);
 
+  const glbFauna = await createGlbFauna();
+  scene.add(glbFauna.group);
+  systems.push(glbFauna);
+
   const surface = createSurface();
   scene.add(surface.mesh);
   systems.push(surface);
@@ -121,8 +126,40 @@ async function main() {
   const upAxis = new THREE.Vector3(0, 1, 0);
   const aerialTarget = new THREE.Vector3(15, 0, -45);
   const aerialOffset = new THREE.Vector3(-85, 78, 140);
+  let aerialRadius = aerialOffset.length();
   const aerialPosition = new THREE.Vector3();
-  let aerialYaw = 0;
+  let aerialYaw = Math.atan2(aerialOffset.x, aerialOffset.z);
+  let aerialPitch = Math.asin(aerialOffset.y / aerialRadius);
+  let overviewDrag = null;
+  const overviewLook = (dx, dy) => {
+    if (!overview) return;
+    aerialYaw -= dx * 0.0032;
+    aerialPitch = Math.max(0.05, Math.min(1.3, aerialPitch + dy * 0.0032));
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (overview) overviewDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  addEventListener('pointermove', (e) => {
+    if (!overview) return;
+    if (document.pointerLockElement === canvas) {
+      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      overviewLook(e.movementX, e.movementY);
+      return;
+    }
+    if (!overviewDrag || e.pointerId !== overviewDrag.id) return;
+    const dx = e.clientX - overviewDrag.x, dy = e.clientY - overviewDrag.y;
+    overviewDrag.x = e.clientX;
+    overviewDrag.y = e.clientY;
+    overviewLook(dx, dy);
+  });
+  addEventListener('pointerup', (e) => { if (overviewDrag && e.pointerId === overviewDrag.id) overviewDrag = null; });
+  addEventListener('pointercancel', () => { overviewDrag = null; });
+  // Wheel / trackpad scroll zooms the overview; WASD pans the aim point.
+  canvas.addEventListener('wheel', (e) => {
+    if (!overview) return;
+    e.preventDefault();
+    aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(e.deltaY * 0.0009)));
+  }, { passive: false });
   const swimPosition = new THREE.Vector3();
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
@@ -164,9 +201,24 @@ async function main() {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
     }
-    // ArrowLeft / ArrowRight orbit the overview around the reef, like turning in the water
-    if (overview) aerialYaw -= swimmer.input.turn * 1.2 * dt;
-    aerialPosition.copy(aerialOffset).applyAxisAngle(upAxis, aerialYaw).add(aerialTarget);
+    // ArrowLeft / ArrowRight orbit the overview around the reef, like turning in the water.
+    // WASD pans the aim point so you can drift over the island, and the wheel zooms in.
+    if (overview) {
+      aerialYaw -= swimmer.input.turn * 1.2 * dt;
+      const f = swimmer.input.forward, s = swimmer.input.strafe;
+      if (f || s) {
+        const sinY = Math.sin(aerialYaw), cosY = Math.cos(aerialYaw);
+        const speed = 16 * (aerialRadius / 180) * dt;
+        aerialTarget.x = Math.max(-150, Math.min(160, aerialTarget.x + (-sinY * f + cosY * s) * speed));
+        aerialTarget.z = Math.max(-180, Math.min(160, aerialTarget.z + (-cosY * f - sinY * s) * speed));
+      }
+    }
+    const cosPitch = Math.cos(aerialPitch);
+    aerialPosition.set(
+      aerialTarget.x + Math.sin(aerialYaw) * cosPitch * aerialRadius,
+      aerialTarget.y + Math.sin(aerialPitch) * aerialRadius,
+      aerialTarget.z + Math.cos(aerialYaw) * cosPitch * aerialRadius,
+    );
     aerialMatrix.lookAt(aerialPosition, aerialTarget, upAxis);
     aerialQuaternion.setFromRotationMatrix(aerialMatrix);
     overviewMix += ((overview ? 1 : 0) - overviewMix) * (1 - Math.exp(-dt * 3.5));

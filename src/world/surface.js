@@ -13,14 +13,20 @@ import { makeRippleTexture } from '../render/textures.js';
 import { waveNode, waveHeightNode } from './waves.js';
 import { skyColor } from './sky.js';
 import { seabed, reefness } from './layout.js';
+import { fbm2 } from '../core/noise.js';
 
-const MAP = { x0: -150, z0: -180, size: 290, res: 448 };
+// The baked reef map covers the reef, the island and a wide deep-water rim.
+// Past the map edge the sampler clamps, so the rim is baked as uniform deep
+// water; its inner boundary is a noisy circle (not an axis-aligned box) so no
+// straight line shows in the distant water.
+const MAP = { x0: -260, z0: -360, size: 600, res: 768 };
 
 /** A top-down painting of the floor: colour in RGB, depth in A. The mirror under the surface reads it. */
 export function makeReefMap() {
   const { x0, z0, size, res } = MAP;
   const data = new Uint8Array(res * res * 4);
   const sand = new THREE.Color('#d8d2ba');
+  const deep = new THREE.Color('#06439b');
   const reef = [new THREE.Color('#6f7552'), new THREE.Color('#9a8754'), new THREE.Color('#7d6a68'), new THREE.Color('#5c6d4c'), new THREE.Color('#a59a76')];
   const c = new THREE.Color();
   for (let j = 0; j < res; j++) {
@@ -30,8 +36,16 @@ export function makeReefMap() {
       const r = reefness(x, z);
       const k = Math.abs(Math.floor(Math.sin(Math.floor(x * 1.3) * 12.9 + Math.floor(z * 1.3) * 78.2) * 4375.8)) % reef.length;
       c.copy(sand).lerp(reef[k], THREE.MathUtils.smoothstep(r, 0.3, 0.65));
+      // Noisy circular rim fading into uniform deep water. The Chebyshev
+      // (square) rim showed up as straight lines in the far water; a radial
+      // falloff broken up by low-frequency noise reads as open ocean instead.
+      const du = (i / res - 0.5) * 2, dv = (j / res - 0.5) * 2;
+      const wobble = fbm2(x * 0.011 + 3.7, z * 0.011 - 8.1, 3) * 0.18;
+      const rim = THREE.MathUtils.smoothstep(Math.hypot(du, dv) + wobble, 0.74, 0.99);
+      c.lerp(deep, rim);
       c.convertLinearToSRGB();
-      data.set([c.r * 255, c.g * 255, c.b * 255, THREE.MathUtils.clamp(-y / 30, 0, 1) * 255], (j * res + i) * 4);
+      const depth = THREE.MathUtils.clamp(-y / 30, 0, 1);
+      data.set([c.r * 255, c.g * 255, c.b * 255, (depth + (1 - depth) * rim) * 255], (j * res + i) * 4);
     }
   }
   const t = new THREE.DataTexture(data, res, res, THREE.RGBAFormat);

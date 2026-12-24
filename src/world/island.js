@@ -460,9 +460,15 @@ function beachLounger() {
   const group = new THREE.Group();
   group.name = 'beach-loungers';
 
+  // Transparent with an explicit render order so these draw after the sea
+  // surface: the surface's refraction samples the frame behind it, and an
+  // opaque blue lounger would otherwise bleed a blue tint into the water.
   const fab = (hex, rough = 0.9) => {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: rough });
     m.colorNode = color(hex);
+    m.transparent = true;
+    m.opacity = 1;
+    m.depthWrite = true;
     return m;
   };
   const blue = fab('#1d6fbf', 0.86);
@@ -478,6 +484,7 @@ function beachLounger() {
     m.rotation.set(rx, 0, 0);
     m.castShadow = true;
     m.receiveShadow = true;
+    m.renderOrder = 10;
     group.add(m);
     return m;
   };
@@ -500,22 +507,29 @@ function beachLounger() {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 2.35, 10), wood);
   pole.position.set(0, 1.2, -0.72);
   pole.castShadow = true;
+  pole.renderOrder = 10;
   group.add(pole);
   const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.07, 18), baseMat);
   stand.position.set(0, 0.05, -0.72);
   stand.castShadow = true;
+  stand.renderOrder = 10;
   group.add(stand);
   const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.46, 28, 1, true), new THREE.MeshStandardNodeMaterial({
     roughness: 0.92, side: THREE.DoubleSide,
   }));
+  canopy.material.transparent = true;
+  canopy.material.opacity = 1;
+  canopy.material.depthWrite = true;
   canopy.material.colorNode = color('#1a66b6');
   canopy.material.emissiveNode = color('#0b2c52').mul(0.25);
   canopy.position.set(0, 2.38, -0.72);
   canopy.castShadow = true;
+  canopy.renderOrder = 10;
   group.add(canopy);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.025, 6, 28), fab('#e9e6db', 0.8));
   rim.rotation.x = Math.PI / 2;
   rim.position.set(0, 2.16, -0.72);
+  rim.renderOrder = 10;
   group.add(rim);
 
   // Sit on the beach facing the reef: pick the spot where the swimmer comes ashore.
