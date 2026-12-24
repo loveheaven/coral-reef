@@ -107,14 +107,15 @@
   .touch .ctl { opacity: 0; visibility: hidden; pointer-events: none;
                 transition: opacity .22s ease, transform .32s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .32s, background .15s; }
   .touch .ctl.show { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
-  /* the right thumb, by the corner: up over down, zoom in over zoom out beside them */
-  .pad { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); width: 134px; height: 134px; }
-  .pad .round { position: absolute; bottom: 0; width: 60px; height: 60px; }
-  .pad .up, .pad .down { right: 0; }
-  .pad .zin, .pad .zout { left: 0; }
+  /* the right thumb: one column, zoom in / zoom out over up / down (kept a little in from the corner so the
+     column never runs into the round buttons at the top right on a short landscape screen) */
+  .pad { position: absolute; right: calc(88px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); width: 60px; height: 276px; }
+  .pad .round { position: absolute; left: 0; bottom: 0; width: 60px; height: 60px; }
   .pad svg { width: 28px; height: 28px; }
-  .pad .up, .pad .zin { bottom: 74px; transform: translateY(-12px) scale(.9); }
-  .pad .down, .pad .zout { transform: translateY(12px) scale(.9); }
+  .pad .down { bottom: 0; transform: translateY(12px) scale(.9); }
+  .pad .up { bottom: 72px; transform: translateY(-12px) scale(.9); }
+  .pad .zout { bottom: 144px; transform: translateY(-12px) scale(.9); }
+  .pad .zin { bottom: 216px; transform: translateY(-12px) scale(.9); }
   /* the stick comes up wherever the left thumb lands; pushed to its rim it brightens: faster */
   .stick { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .15s; }
   .stick.on { opacity: 1; }
