@@ -10,6 +10,8 @@ import { waveHeight } from './waves.js';
 import swimmerAsset from '../../model/runtime/report.json';
 import seatedAsset from '../../model/runtime/seated-report.json';
 import beachAssets from '../../model/runtime/beach-report.json';
+import nathanMobileAsset from '../../model/runtime/nathan-report.json';
+import { IS_TOUCH } from '../core/config.js';
 
 const V3 = () => new THREE.Vector3();
 
@@ -126,7 +128,7 @@ export async function createGlbPeople(yacht) {
   // --- Nathan walks a continuous loop around the island's beach ---
   let walker = null;
   try {
-    const gltf = await loader.loadAsync('/model/nathan_animated_003_-_walking_3d_man.glb');
+    const gltf = await loader.loadAsync(IS_TOUCH ? nathanMobileAsset.url : '/model/nathan_animated_003_-_walking_3d_man.glb');
     walker = prepare(gltf, 1.78);
     group.add(walker.holder);
     parts.push(walker);

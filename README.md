@@ -66,6 +66,12 @@ compressed models; dev/build run `pnpm assets:beach` to generate hashed copies
 and `model/runtime/beach-report.json`. Upload those three hashed objects to R2
 before deploying. Keep their original unversioned R2 objects for old clients.
 
+Nathan uses a mobile-only 2K color atlas to avoid the 8K atlas's roughly 341 MiB
+GPU allocation (including mipmaps). Dev/build run `pnpm assets:nathan`
+(Python Pillow required) and write a hashed GLB plus `nathan-report.json`
+under `model/runtime/`. Upload this object before deployment. The desktop GLB,
+geometry, skeleton and animation are preserved; only the mobile texture is resized.
+
 A push to `main` builds the site and publishes it to GitHub Pages
 ([workflow](.github/workflows/pages.yml)).
 
