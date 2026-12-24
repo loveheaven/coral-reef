@@ -1,9 +1,10 @@
 // The artist's GLB people: the two seated ones on the yacht's sunpad, the rest
-// standing/walking on the sand around the beach loungers.
+// standing/walking on the sand, and the Russian swimmer's offshore circuit.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beachLoungerSpot, islandGroundAt, islandShore } from './island.js';
 import { ISLAND } from './layout.js';
+import { createSwimRoute } from './swim-route.js';
 
 const V3 = () => new THREE.Vector3();
 
@@ -34,7 +35,7 @@ async function patchSpecGloss(gltf) {
   }
 }
 
-function prepare(gltf, height, { patch = false, rotate = false, flip = false, upright = false } = {}) {
+function prepare(gltf, height, { patch = false, rotate = false, flip = false, upright = false, animation } = {}) {
   const scene = gltf.scene;
   if (flip) scene.rotation.x += Math.PI / 2;
   scene.updateMatrixWorld(true);
@@ -75,11 +76,14 @@ function prepare(gltf, height, { patch = false, rotate = false, flip = false, up
   });
 
   const mixer = new THREE.AnimationMixer(scene);
+  let action = null;
   if (gltf.animations?.length) {
-    const action = mixer.clipAction(gltf.animations[0]);
+    const clip = animation ? THREE.AnimationClip.findByName(gltf.animations, animation) : gltf.animations[0];
+    if (!clip) throw new Error('Missing animation: ' + animation);
+    action = mixer.clipAction(clip);
     action.play();
   }
-  return { holder, mixer, scale };
+  return { holder, mixer, scale, inner, action };
 }
 
 export async function createGlbPeople(yacht) {
@@ -129,7 +133,6 @@ export async function createGlbPeople(yacht) {
   const beach = [
     { url: '/model/emerald_green_bikini.glb', height: 1.66, along: -1.4, sea: -0.7, yaw: 2.3, patch: true },
     { url: '/model/teal_bikini_model.glb', height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
-    { url: '/model/realistic_old_russian_guy_animated.glb', height: 1.76, along: 2.6, sea: -1.1, yaw: -0.3, patch: false },
   ];
   for (const p of beach) {
     try {
@@ -148,6 +151,38 @@ export async function createGlbPeople(yacht) {
     }
   }
 
+  // Root motion belongs to the route, not the clip (which also advances its hips).
+  // Re-anchor at the pelvis each frame to avoid double travel and loop snapping.
+  let russian = null;
+  const swimRoute = createSwimRoute(), swimPosition = V3(), swimTangent = V3(), hipOffset = V3();
+  try {
+    const gltf = await loader.loadAsync('/model/realistic_old_russian_guy_swim.glb');
+    russian = prepare(gltf, 1.76, { animation: 'Swim', upright: true });
+    russian.holder.name = 'russian-swimmer';
+    russian.holder.rotation.order = 'YXZ';
+    russian.hip = gltf.scene.getObjectByName('CC_Base_Hip_02');
+    if (!russian.hip) throw new Error('Missing Russian hip bone');
+    russian.holder.userData.routeDuration = swimRoute.duration;
+    russian.holder.userData.animation = 'Swim';
+    group.add(russian.holder);
+    parts.push(russian);
+  } catch (error) {
+    russian = null;
+    console.warn('[glb] Russian swimmer failed', error);
+  }
+  const updateSwimmer = (time) => {
+    if (!russian) return;
+    const { holder, inner, hip } = russian;
+    holder.updateMatrixWorld(true);
+    holder.worldToLocal(hip.getWorldPosition(hipOffset));
+    inner.position.sub(hipOffset);
+    swimRoute.sample(time, swimPosition, swimTangent);
+    holder.position.copy(swimPosition);
+    holder.rotation.set(-Math.asin(swimTangent.y), Math.atan2(swimTangent.x, swimTangent.z), 0);
+    holder.updateMatrixWorld(true);
+  };
+  if (russian) { russian.mixer.update(0); updateSwimmer(0); }
+
   const WALK_INLAND = 2.8;
   const WALK_SPEED = 1.05;
   const WALK_START = 2.2;
@@ -156,6 +191,7 @@ export async function createGlbPeople(yacht) {
     group,
     update(dt, time) {
       for (const p of parts) p.mixer.update(dt);
+      updateSwimmer(time);
       if (!walker) return;
       // keep a steady walking pace around the shoreline
       let a = WALK_START;
