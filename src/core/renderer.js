@@ -1,19 +1,31 @@
-// WebGPU on the discrete GPU or an honest error: a silent WebGL fallback would look different and run slowly.
+// WebGPU when the browser can give it to us; otherwise three's WebGL 2 backend (the same TSL node materials,
+// compute emulated with transform feedback). ?gl=1 forces WebGL 2, ?webgpu=1 refuses to run without WebGPU.
 import * as THREE from 'three/webgpu';
 import { FLAGS } from './config.js';
 
 export async function createRenderer() {
-  if (!navigator.gpu) throw new Error('webgpu');
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  if (!adapter) throw new Error('webgpu');
-  const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance' });
-  await renderer.init();
-  if (renderer.backend.isWebGPUBackend !== true) {
-    renderer.dispose();
-    throw new Error('webgpu');
+  const q = new URLSearchParams(location.search);
+  const forceGL = q.has('gl');
+  const requireGPU = q.has('webgpu');
+
+  let adapter = null;
+  if (!forceGL && navigator.gpu) {
+    try {
+      adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    } catch {
+      adapter = null;
+    }
   }
-  const info = renderer.backend.device?.adapterInfo ?? adapter.info;
-  if (FLAGS.debug) console.log(`[gpu] adapter ${info?.vendor ?? 'unknown'} ${info?.architecture ?? ''} ${info?.description ?? ''}`.trim());
+  if (requireGPU && !adapter) throw new Error('webgpu');
+
+  const renderer = new THREE.WebGPURenderer({
+    antialias: false,
+    powerPreference: 'high-performance',
+    forceWebGL: forceGL || !adapter,
+  });
+  await renderer.init();
+  const info = renderer.backend.device?.adapterInfo ?? adapter?.info ?? {};
+  if (FLAGS.debug) console.log(`[${renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2'}] adapter ${info?.vendor ?? 'unknown'} ${info?.architecture ?? ''} ${info?.description ?? ''}`.trim());
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;

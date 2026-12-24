@@ -41,7 +41,7 @@ function fail(error) {
   if (status) {
     status.textContent = String(error?.message) === 'webgpu'
       ? 'This reef needs WebGPU. Try a current Chrome, Edge or Safari.'
-      : 'The reef could not start. Reload to try again.';
+      : 'The reef could not start (WebGPU and WebGL 2 were both unavailable). Reload to try again.';
   }
 }
 
