@@ -1,10 +1,10 @@
-// Procedural manta rays and a GLB yacht: one manta
+// Two GLB models (a manta ray and a small yacht) dropped into the reef: one manta
 // cruises beside the shallow blacktips by the island, the other near the turtle's
 // deep loop off the reef, and the yacht steams a slow loop around the island with a
 // Kelvin wake trailing behind it.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createMantaModel } from './manta-model.js';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { waveHeight } from '../world/waves.js';
 import { seabed, ISLAND } from '../world/layout.js';
 import { islandShore } from '../world/island.js';
@@ -12,24 +12,36 @@ import { wakePos, wakeDir } from '../world/surface.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-function makeManta({ center, radius, speed, phase, bob, wingspan }) {
-  const model = createMantaModel();
-  const holder = model.root;
-  holder.scale.setScalar(wingspan / 4.4);
+function makeManta(source, animations, { center, radius, speed, phase, bob, wingspan }) {
+  const holder = new THREE.Group();
+  const inner = cloneSkeleton(source);
+  const box = new THREE.Box3().setFromObject(source);
+  const size = box.getSize(V()), mid = box.getCenter(V());
+  const s = wingspan / Math.max(size.x, size.z);
+  inner.position.set(-mid.x, -mid.y, -mid.z);
+  holder.scale.setScalar(s);
+  holder.add(inner);
   holder.rotation.order = 'YXZ';
-  holder.position.copy(center);
-  let animationTime = phase;
-  model.pose(animationTime);
+  inner.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
+
+  const mixer = new THREE.AnimationMixer(inner);
+  if (animations?.length) {
+    const action = mixer.clipAction(animations[0]);
+    action.timeScale = 0.7;
+    action.play();
+  }
+  const pos = V(center.x, center.y, center.z);
+  holder.position.copy(pos);
   return {
-    holder,
+    holder, mixer,
     update(dt, time) {
-      animationTime += dt;
-      if (dt > 0) model.pose(animationTime);
+      mixer.update(dt);
       const a = phase + time * speed;
       const x = center.x + Math.cos(a) * radius;
       const z = center.z + Math.sin(a) * radius;
       const y = Math.max(seabed(x, z) + 1.0, Math.min(-0.9, center.y + Math.sin(time * 0.5 + phase) * bob));
       holder.position.set(x, y, z);
+      // model forward is +Z (tail at -Z)
       holder.rotation.set(0, Math.atan2(-Math.sin(a), Math.cos(a)), Math.sin(time * 0.55 + phase) * 0.12);
     },
   };
@@ -110,26 +122,67 @@ export async function createGlbFauna() {
   const loader = new GLTFLoader();
   const parts = [];
 
-  // 1) beside the shallow blacktips off the island's reef-facing beach
-  const beachAngle = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
-  const shore = islandShore(beachAngle);
-  const nearSharkCentre = V(
-    ISLAND.x + Math.cos(beachAngle) * (shore + 22),
-    -2.3,
-    ISLAND.z + Math.sin(beachAngle) * (shore + 22),
-  );
-  const mantaShallow = makeManta({
-    center: nearSharkCentre, radius: 8, speed: 0.34, phase: 0.4, bob: 0.35, wingspan: 4.4,
-  });
-  group.add(mantaShallow.holder);
-  parts.push(mantaShallow);
+  try {
+    const mantaGltf = await loader.loadAsync('/model/manta_ray_birostris_animated.glb');
+    const anim = mantaGltf.animations;
 
-  // 2) near the turtle's deeper loop on the west side of the reef
-  const mantaDeep = makeManta({
-    center: V(-18, -3.6, -30), radius: 10, speed: 0.28, phase: 2.4, bob: 0.4, wingspan: 4.6,
-  });
-  group.add(mantaDeep.holder);
-  parts.push(mantaDeep);
+    // The manta uses KHR_materials_pbrSpecularGlossiness, which GLTFLoader no
+    // longer maps automatically; wire its diffuse texture in by hand.
+    const json = mantaGltf.parser.json;
+    for (let i = 0; i < (json.materials?.length ?? 0); i++) {
+      const def = json.materials[i];
+      const ext = def.extensions?.KHR_materials_pbrSpecularGlossiness;
+      if (!ext) continue;
+      const diffuseIndex = ext.diffuseTexture?.index;
+      const gloss = ext.glossinessFactor ?? 0.5;
+      mantaGltf.scene.traverse((o) => {
+        if (!o.isMesh || o.material?.name !== def.name) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          m.roughness = Math.max(0.05, 1 - gloss);
+          m.metalness = 0;
+          m.side = THREE.DoubleSide;
+          m.needsUpdate = true;
+        }
+      });
+      if (diffuseIndex !== undefined) {
+        const tex = await mantaGltf.parser.getDependency('texture', diffuseIndex);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        mantaGltf.scene.traverse((o) => {
+          if (!o.isMesh || o.material?.name !== def.name) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            m.map = tex;
+            m.color?.set?.(0xffffff);
+            m.needsUpdate = true;
+          }
+        });
+      }
+    }
+
+    // 1) beside the shallow blacktips off the island's reef-facing beach
+    const beachAngle = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
+    const shore = islandShore(beachAngle);
+    const nearSharkCentre = V(
+      ISLAND.x + Math.cos(beachAngle) * (shore + 22),
+      -2.3,
+      ISLAND.z + Math.sin(beachAngle) * (shore + 22),
+    );
+    const mantaShallow = makeManta(mantaGltf.scene, anim, {
+      center: nearSharkCentre, radius: 8, speed: 0.34, phase: 0.4, bob: 0.35, wingspan: 4.4,
+    });
+    group.add(mantaShallow.holder);
+    parts.push(mantaShallow);
+
+    // 2) near the turtle's deeper loop on the west side of the reef
+    const mantaDeep = makeManta(mantaGltf.scene, anim, {
+      center: V(-18, -3.6, -30), radius: 10, speed: 0.28, phase: 2.4, bob: 0.4, wingspan: 4.6,
+    });
+    group.add(mantaDeep.holder);
+    parts.push(mantaDeep);
+  } catch (error) {
+    console.warn('[glb] manta load failed', error);
+  }
 
   try {
     const yachtGltf = await loader.loadAsync('/model/small_yacht.glb');
