@@ -11,3 +11,7 @@ frames/
 # local launchers
 start.ps1
 resume.ps1
+
+# local only
+vite.https.config.js
+.wrangler/
