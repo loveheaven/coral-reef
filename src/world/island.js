@@ -42,6 +42,18 @@ function ground(d, a, isle = ISLAND) {
   return Math.min(1.9, t * 14) + smooth(0.15, 0.6, t) * fbm2(d * 0.07, a * 6, 3) * 1.2;
 }
 
+export function islandGroundAt(x, z, isle = ISLAND) {
+  const dx = x - isle.x, dz = z - isle.z;
+  return ground(Math.hypot(dx, dz), Math.atan2(dz, dx), isle);
+}
+
+/** Where the two blue sun loungers stand on the reef-facing beach. */
+export function beachLoungerSpot() {
+  const a = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
+  const d = coastline(a, ISLAND) - 2.4;
+  return { x: ISLAND.x + Math.cos(a) * d, z: ISLAND.z + Math.sin(a) * d, a };
+}
+
 function islandPalmSpot(angle, inner) {
   const d = coastline(angle, ISLAND) * inner;
   return { x: ISLAND.x + Math.cos(angle) * d, z: ISLAND.z + Math.sin(angle) * d, y: ground(d, angle, ISLAND) };
@@ -587,14 +599,8 @@ function beachLounger() {
   group.add(rim);
 
   // Sit on the beach facing the reef: pick the spot where the swimmer comes ashore.
-  const a = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
-  const d = coastline(a, ISLAND) - 2.4;
-  const x = ISLAND.x + Math.cos(a) * d;
-  const z = ISLAND.z + Math.sin(a) * d;
-  const heightAt = (px, pz) => {
-    const dx = px - ISLAND.x, dz = pz - ISLAND.z;
-    return ground(Math.hypot(dx, dz), Math.atan2(dz, dx), ISLAND);
-  };
+  const { x, z, a } = beachLoungerSpot();
+  const heightAt = (px, pz) => islandGroundAt(px, pz);
   const y = heightAt(x, z);
   const e = 0.35;
   const nx = heightAt(x - e, z) - heightAt(x + e, z);
@@ -610,6 +616,107 @@ function beachLounger() {
   return group;
 }
 
+/** A red-crowned crane strolling a small loop on the sand behind the beach loungers. */
+function beachCrane() {
+  const group = new THREE.Group();
+  group.name = 'crane';
+
+  const mat = (hex, rough = 0.85) => {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: rough });
+    m.colorNode = color(hex);
+    return m;
+  };
+  const white = mat('#f1f1ec', 0.9);
+  const black = mat('#1b1b1b', 0.85);
+  const red = mat('#c4241f', 0.7);
+  const beakMat = mat('#3b3a34', 0.6);
+  const eyeMat = mat('#0d0d0d', 0.4);
+  const sphere = new THREE.SphereGeometry(1, 16, 12);
+  const cyl = (r1, r2, h) => new THREE.CylinderGeometry(r1, r2, h, 10);
+
+  const add = (geo, material, parent, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // body and the black folded wing tips / tail
+  add(sphere, white, group, 0, 0.82, 0, 0, 0, 0, 0.31, 0.19, 0.2);
+  add(sphere, black, group, -0.26, 0.8, 0, 0, 0, 0.35, 0.16, 0.08, 0.11);
+  for (const z of [-0.16, 0.16]) add(sphere, black, group, -0.17, 0.82, z, 0, 0, 0.3, 0.2, 0.07, 0.05);
+
+  // neck, head and beak on a pivot at the neck base so the head can bob
+  const neckBaseX = 0.16, neckBaseY = 0.92;
+  const head = new THREE.Group();
+  head.position.set(neckBaseX, neckBaseY, 0);
+  group.add(head);
+  const neckCurve = new THREE.CatmullRomCurve3([
+    V(0, 0, 0), V(0.09, 0.18, 0), V(0.07, 0.36, 0), V(0.11, 0.49, 0),
+  ]);
+  add(new THREE.TubeGeometry(neckCurve, 12, 0.05, 8, false), white, head, 0, 0, 0);
+  add(sphere, black, head, 0.1, 0.12, 0, 0, 0, 0.3, 0.035, 0.09, 0.035);
+  add(sphere, white, head, 0.13, 0.53, 0, 0, 0, 0, 0.065, 0.06, 0.06);
+  add(sphere, red, head, 0.125, 0.57, 0, 0, 0, 0, 0.035, 0.025, 0.035);
+  for (const z of [-0.045, 0.045]) add(sphere, eyeMat, head, 0.17, 0.54, z, 0, 0, 0, 0.012, 0.012, 0.012);
+  add(new THREE.ConeGeometry(0.018, 0.17, 8), beakMat, head, 0.26, 0.52, 0, 0, 0, -Math.PI / 2);
+
+  // long legs, pivoting at the hip and at the knee
+  const legs = [];
+  for (const z of [-0.085, 0.085]) {
+    const hip = new THREE.Group();
+    hip.position.set(0.02, 0.7, z);
+    group.add(hip);
+    add(cyl(0.018, 0.02, 0.36), black, hip, 0, -0.18, 0);
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.36, 0);
+    hip.add(knee);
+    add(cyl(0.014, 0.016, 0.33), black, knee, 0, -0.165, 0);
+    const foot = new THREE.Group();
+    foot.position.set(0, -0.33, 0);
+    knee.add(foot);
+    for (const ang of [0, 0.55, -0.55]) {
+      const toe = add(new THREE.BoxGeometry(0.11, 0.012, 0.014), black, foot, 0.04, 0, 0, 0, ang, 0);
+      toe.castShadow = true;
+    }
+    legs.push({ hip, knee });
+  }
+
+  // walk loop: an ellipse on the sand behind the loungers
+  const A = 4.5, B = 1.8, CENTRE_IN = 6.0, OMEGA = 0.16, STEP = 6.2;
+  const { x: sx, z: sz, a: shoreA } = beachLoungerSpot();
+  const outX = Math.cos(shoreA), outZ = Math.sin(shoreA);
+  const tanX = -Math.sin(shoreA), tanZ = Math.cos(shoreA);
+  const cx = sx - outX * (CENTRE_IN - 2.4);
+  const cz = sz - outZ * (CENTRE_IN - 2.4);
+
+  return {
+    group,
+    update(t) {
+      const th = t * OMEGA + 0.6;
+      const x = cx + tanX * Math.cos(th) * A + outX * Math.sin(th) * B;
+      const z = cz + tanZ * Math.cos(th) * A + outZ * Math.sin(th) * B;
+      const dirX = -tanX * Math.sin(th) * A + outX * Math.cos(th) * B;
+      const dirZ = -tanZ * Math.sin(th) * A + outZ * Math.cos(th) * B;
+      const y = islandGroundAt(x, z);
+      const ph = t * STEP;
+      group.position.set(x, y - 0.01, z);
+      group.rotation.order = 'YXZ';
+      group.rotation.set(Math.sin(ph * 0.5) * 0.025, Math.atan2(-dirZ, dirX), Math.sin(ph * 0.5 + 0.6) * 0.03);
+      head.rotation.z = Math.sin(ph * 1.05) * 0.06;
+      head.rotation.y = Math.sin(t * 0.7) * 0.12;
+      legs[0].hip.rotation.z = 0.42 * Math.sin(ph);
+      legs[1].hip.rotation.z = -0.42 * Math.sin(ph);
+      legs[0].knee.rotation.z = -0.55 * Math.max(0, Math.sin(ph - 1.2));
+      legs[1].knee.rotation.z = -0.55 * Math.max(0, Math.sin(ph + Math.PI - 1.2));
+    },
+  };
+}
+
 export function createIsland() {
   const group = new THREE.Group();
   group.name = 'island';
@@ -617,10 +724,12 @@ export function createIsland() {
   for (const isle of ISLETS) group.add(islandGround(isle), vegetation(isle, { palmCount: Math.round(isle.r * 1.1), shrubCount: Math.round(isle.r * 3.4) }));
 
   const boat = dhoni();
-  const mooring = V(19, 0, -25);
+  const mooring = V(34, 0, -45);
   group.add(boat);
   const birds = terns();
   group.add(birds.group);
+  const crane = beachCrane();
+  group.add(crane.group);
   group.traverse((o) => { o.matrixAutoUpdate = true; });
 
   return {
@@ -640,6 +749,7 @@ export function createIsland() {
         (waveHeight(x + 2, z, t) - waveHeight(x - 2, z, t)) * 0.22,
       );
       birds.update(t);
+      crane.update(t);
     },
   };
 }

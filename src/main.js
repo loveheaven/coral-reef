@@ -19,6 +19,7 @@ import { createMarineSnow, createParticlePool } from './fx/particles.js';
 import { createIsland, setSwashEnabled } from './world/island.js';
 import { createGlbFauna } from './life/glb-fauna.js';
 import { createGlbPalms } from './world/glb-palms.js';
+import { createGlbCrabs } from './world/glb-crabs.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
@@ -110,6 +111,10 @@ async function main() {
   const glbPalms = await createGlbPalms();
   scene.add(glbPalms.group);
 
+  const glbCrabs = await createGlbCrabs();
+  scene.add(glbCrabs.group);
+  systems.push(glbCrabs);
+
   const surface = createSurface();
   scene.add(surface.mesh);
   systems.push(surface);
@@ -169,6 +174,17 @@ async function main() {
     e.preventDefault();
     aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(e.deltaY * 0.0009)));
   }, { passive: false });
+  // Keyboard zoom for the overview: + / = zooms in, - zooms out.
+  const zoomKeys = new Set();
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomKeys.add('in');
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomKeys.add('out');
+  });
+  addEventListener('keyup', (e) => {
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomKeys.delete('in');
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomKeys.delete('out');
+  });
+  addEventListener('blur', () => zoomKeys.clear());
   const swimPosition = new THREE.Vector3();
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
@@ -214,6 +230,8 @@ async function main() {
     // WASD pans the aim point so you can drift over the island, and the wheel zooms in.
     if (overview) {
       aerialYaw -= swimmer.input.turn * 1.2 * dt;
+      const zoomDir = (zoomKeys.has('in') ? 1 : 0) - (zoomKeys.has('out') ? 1 : 0);
+      if (zoomDir) aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-zoomDir * 1.4 * dt)));
       const f = swimmer.input.forward, s = swimmer.input.strafe;
       if (f || s) {
         const sinY = Math.sin(aerialYaw), cosY = Math.cos(aerialYaw);
