@@ -60,7 +60,6 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
   let state = 'under';
   let held = true; // fixed shot: nothing moves until the player does something
   let stroke = 0, breath = 3.5, sinceLook = 10, levelling = 0, fovKick = 0, stateAge = 10;
-  let zoom = 1; // pinch zoom on a touch screen: multiplies the base FOV (<1 looks closer)
 
   function lookFrom(from, to) {
     const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
@@ -151,14 +150,9 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     look(e.movementX * k, e.movementY * k);
   });
 
-  // ---------- touch: left side steers, right side looks, two fingers pinch to zoom ----------
+  // ---------- touch: left side steers, right side looks ----------
   const touches = new Map();
   let touchEnabled = true;
-  // Two fingers moving apart or together along the line between them (their midpoint held) zoom the view.
-  // Requiring both fingers to move by similar amounts in opposite directions keeps a thumb on the stick and a
-  // swipe to look from triggering it by accident.
-  let pinch = null;
-  const touchArray = () => [...touches.values()];
   element.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' || !touchEnabled) return;
     // no mouse events made up from the touch afterwards: they would ask for pointer lock on a phone
@@ -167,54 +161,14 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     release();
     const role = e.clientX < innerWidth * 0.45 && ![...touches.values()].some((t) => t.role === 'stick') ? 'stick' : 'look';
     touches.set(e.pointerId, { role, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
-    try { element.setPointerCapture?.(e.pointerId); } catch { /* synthetic pointer */ }
+    element.setPointerCapture?.(e.pointerId);
     if (role === 'stick') emit('stick', { x0: e.clientX, y0: e.clientY, x: 0, y: 0, active: true });
-    if (touches.size === 2) {
-      const [a, b] = touchArray();
-      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-      pinch = d > 1 ? { a, b, ux: dx / d, uy: dy / d, d0: d, startZoom: zoom, active: false, yaw0: wantYaw, pitch0: wantPitch } : null;
-    } else if (touches.size > 2) {
-      pinch = null;
-    }
   });
   element.addEventListener('pointermove', (e) => {
     const t = touches.get(e.pointerId);
     if (!t || !touchEnabled) return;
-    const moveX = e.clientX - t.x, moveY = e.clientY - t.y;
-    t.x = e.clientX;
-    t.y = e.clientY;
-    if (pinch) {
-      if (!pinch.active) {
-        const { a, b, ux, uy } = pinch;
-        const da = (a.x - a.x0) * ux + (a.y - a.y0) * uy;
-        const db = (b.x - b.x0) * ux + (b.y - b.y0) * uy;
-        const lo = Math.min(Math.abs(da), Math.abs(db)), hi = Math.max(Math.abs(da), Math.abs(db));
-        const opposed = da * db < 0;
-        const midpoint = Math.abs(da + db) < hi * 0.6;
-        if (opposed && lo > 12 && midpoint) {
-          const d = Math.hypot(b.x - a.x, b.y - a.y);
-          if (Math.abs(d - pinch.d0) > 12) {
-            pinch.active = true;
-            pinch.d0 = d;
-            pinch.startZoom = zoom;
-            // undo the bit of look the first finger managed before the pair was recognised
-            wantYaw = pinch.yaw0;
-            wantPitch = pinch.pitch0;
-            if (a.role === 'stick' || b.role === 'stick') {
-              stick.x = stick.y = 0;
-              emit('stick', { active: false });
-            }
-          }
-        }
-      }
-      if (pinch.active) {
-        const d = Math.hypot(pinch.b.x - pinch.a.x, pinch.b.y - pinch.a.y);
-        if (d > 1) zoom = clamp(pinch.startZoom * pinch.d0 / d, 0.5, 1.35);
-        return;
-      }
-    }
     if (t.role === 'look') {
-      look(moveX * 0.0052, moveY * 0.0052);
+      look((e.clientX - t.x) * 0.0052, (e.clientY - t.y) * 0.0052);
     } else {
       const radius = 56;
       let dx = (e.clientX - t.x0) / radius, dy = (e.clientY - t.y0) / radius;
@@ -224,18 +178,13 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
       stick.y = -dy;
       emit('stick', { x0: t.x0, y0: t.y0, x: dx * radius, y: dy * radius, active: true });
     }
+    t.x = e.clientX;
+    t.y = e.clientY;
   });
   const lift = (e) => {
     const t = touches.get(e.pointerId);
     if (!t) return;
     touches.delete(e.pointerId);
-    if (pinch && (pinch.a === t || pinch.b === t)) {
-      // the pinch is over: the finger still down starts afresh from where it is
-      pinch = null;
-      for (const other of touches.values()) { other.x0 = other.x; other.y0 = other.y; }
-      stick.x = stick.y = 0;
-      emit('stick', { active: false });
-    }
     if (t.role === 'stick') {
       stick.x = stick.y = 0;
       emit('stick', { active: false });
@@ -248,7 +197,6 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     if (!on) {
       const hadStick = [...touches.values()].some((t) => t.role === 'stick');
       touches.clear();
-      pinch = null;
       if (hadStick || stick.x || stick.y) {
         stick.x = stick.y = 0;
         emit('stick', { active: false });
@@ -412,7 +360,6 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     get yaw() { return yaw; },
     get pitch() { return pitch; },
     get held() { return held; },
-    get zoom() { return zoom; },
     on(listener) { listeners.push(listener); },
     setPose,
     drive,
@@ -457,7 +404,7 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
       apply();
 
       fovKick = damp(fovKick, mix(0, 5, clamp((velocity.length() - 1.7) / 1.8)), 3, dt);
-      const fov = clamp(baseFov * zoom, 26, 100) + fovKick;
+      const fov = baseFov + fovKick;
       if (Math.abs(camera.fov - fov) > 0.02) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
