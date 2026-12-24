@@ -140,15 +140,7 @@ async function main() {
   const audio = createLiveAudio({ swimmer, camera, fishes });
   // Aerial overview (V): pull the camera up above the whole reef. The swimmer keeps its state underneath.
   let overview = false;
-  const overviewState = {
-    toggle() {
-      overview = !overview;
-      // the overview owns touch on the canvas (drag/pinch), the swimmer keeps mouse and keys
-      swimmer.setTouchEnabled(!overview);
-      if (!overview) { overviewPointers.clear(); overviewPinch = null; overviewDrag = null; }
-    },
-    isActive: () => overview,
-  };
+  const overviewState = { toggle() { overview = !overview; }, isActive: () => overview };
   // Global animation pause / resume (HUD button or B).
   let animPaused = false;
   const animState = {
@@ -167,40 +159,16 @@ async function main() {
   let aerialYaw = Math.atan2(aerialOffset.x, aerialOffset.z);
   let aerialPitch = Math.asin(aerialOffset.y / aerialRadius);
   let overviewDrag = null;
-  // Touch pointers on the overview: one drags the view, two pinch to zoom (the wheel's job on a desktop).
-  const overviewPointers = new Map();
-  let overviewPinch = null;
-  const pinchDistance = () => {
-    const [a, b] = [...overviewPointers.values()];
-    return Math.hypot(a.x - b.x, a.y - b.y);
-  };
   const overviewLook = (dx, dy) => {
     if (!overview) return;
     aerialYaw -= dx * 0.0032;
     aerialPitch = Math.max(0.05, Math.min(1.3, aerialPitch + dy * 0.0032));
   };
   canvas.addEventListener('pointerdown', (e) => {
-    if (!overview) return;
-    overviewPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (overviewPointers.size === 1) {
-      overviewDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    } else if (overviewPointers.size === 2) {
-      overviewDrag = null;
-      const d = pinchDistance();
-      overviewPinch = d > 1 ? { distance: d, radius: aerialRadius } : null;
-    } else {
-      overviewPinch = null;
-    }
+    if (overview) overviewDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   });
   addEventListener('pointermove', (e) => {
     if (!overview) return;
-    const p = overviewPointers.get(e.pointerId);
-    if (p) { p.x = e.clientX; p.y = e.clientY; }
-    if (overviewPinch && overviewPointers.size >= 2) {
-      const d = pinchDistance();
-      if (d > 1) aerialRadius = Math.max(22, Math.min(260, overviewPinch.radius * overviewPinch.distance / d));
-      return;
-    }
     if (document.pointerLockElement === canvas) {
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       overviewLook(e.movementX, e.movementY);
@@ -212,14 +180,8 @@ async function main() {
     overviewDrag.y = e.clientY;
     overviewLook(dx, dy);
   });
-  const liftOverviewPointer = (e) => {
-    overviewPointers.delete(e.pointerId);
-    if (overviewDrag && e.pointerId === overviewDrag.id) overviewDrag = null;
-    if (overviewPointers.size < 2) overviewPinch = null;
-    else if (overviewPointers.size === 2) { overviewPinch = null; overviewDrag = null; }
-  };
-  addEventListener('pointerup', liftOverviewPointer);
-  addEventListener('pointercancel', (e) => { liftOverviewPointer(e); if (e.pointerId === undefined) { overviewPointers.clear(); overviewDrag = null; overviewPinch = null; } });
+  addEventListener('pointerup', (e) => { if (overviewDrag && e.pointerId === overviewDrag.id) overviewDrag = null; });
+  addEventListener('pointercancel', () => { overviewDrag = null; });
   // Wheel / trackpad scroll zooms the overview; WASD pans the aim point.
   canvas.addEventListener('wheel', (e) => {
     if (!overview) return;

@@ -152,9 +152,8 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
 
   // ---------- touch: left side steers, right side looks ----------
   const touches = new Map();
-  let touchEnabled = true;
   element.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !touchEnabled) return;
+    if (e.pointerType === 'mouse') return;
     // no mouse events made up from the touch afterwards: they would ask for pointer lock on a phone
     e.preventDefault();
     emit('gesture');
@@ -166,7 +165,7 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
   });
   element.addEventListener('pointermove', (e) => {
     const t = touches.get(e.pointerId);
-    if (!t || !touchEnabled) return;
+    if (!t) return;
     if (t.role === 'look') {
       look((e.clientX - t.x) * 0.0052, (e.clientY - t.y) * 0.0052);
     } else {
@@ -190,19 +189,6 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
       emit('stick', { active: false });
     }
   };
-  /** Off while the aerial overview owns the canvas: its fingers drag and pinch there, not swim look/stick. */
-  function setTouchEnabled(on) {
-    if (on === touchEnabled) return;
-    touchEnabled = on;
-    if (!on) {
-      const hadStick = [...touches.values()].some((t) => t.role === 'stick');
-      touches.clear();
-      if (hadStick || stick.x || stick.y) {
-        stick.x = stick.y = 0;
-        emit('stick', { active: false });
-      }
-    }
-  }
   element.addEventListener('pointerup', lift);
   element.addEventListener('pointercancel', lift);
   element.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -367,7 +353,6 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     /** Scripted input (the recorder); null gives the controls back. */
     set script(next) { script = next; },
     release,
-    setTouchEnabled,
     /** Scripted steering for the recorder and tests. */
     steer(nextYaw, nextPitch) {
       wantYaw = nextYaw;
