@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, float, vec2, vec3, vec4, texture, uniform, positionLocal, positionWorld, cameraPosition, screenUV,
   viewportSharedTexture, viewportDepthTexture, perspectiveDepthToViewZ, positionView, cameraNear, cameraFar,
-  normalize, dot, max, min, mix, smoothstep, pow, reflect, refract, length, exp, select, color, clamp,
+  normalize, dot, max, min, mix, smoothstep, pow, reflect, refract, length, exp, select, color, clamp, fract,
 } from 'three/tsl';
 import { uniforms, waterColor } from '../render/optics.js';
 import { makeRippleTexture } from '../render/textures.js';
@@ -14,12 +14,17 @@ import { waveNode, waveHeightNode } from './waves.js';
 import { skyColor } from './sky.js';
 import { seabed, reefness } from './layout.js';
 import { fbm2 } from '../core/noise.js';
+import { detailTexture } from '../render/surface-detail.js';
 
 // The baked reef map covers the reef, the island and a wide deep-water rim.
 // Past the map edge the sampler clamps, so the rim is baked as uniform deep
 // water; its inner boundary is a noisy circle (not an axis-aligned box) so no
 // straight line shows in the distant water.
 const MAP = { x0: -260, z0: -360, size: 600, res: 768 };
+
+// Position and forward direction (xz) of the yacht, updated every frame for its stern wake.
+export const wakePos = uniform(new THREE.Vector2(164, -32));
+export const wakeDir = uniform(new THREE.Vector2(0.5, 0.86));
 
 /** A top-down painting of the floor: colour in RGB, depth in A. The mirror under the surface reads it. */
 export function makeReefMap() {
@@ -195,7 +200,30 @@ export function createSurface() {
     const sparkle = pow(max(dot(nUp, H), 0), 900).mul(60).add(pow(max(dot(nUp, H), 0), 120).mul(0.5));
     const over = mix(refracted, reflected, F).add(uniforms.sunDisc.mul(sparkle));
     const aerial = float(1).sub(exp(dist.mul(-0.00048)));
-    const fromAbove = mix(over, color('#b9d6ee'), aerial);
+    const fromAboveBase = mix(over, color('#b9d6ee'), aerial);
+
+    // ---- Stern wake of the yacht ----
+    // A central turbulent trail and the two arms of the Kelvin V, in boat coordinates.
+    // The foam pattern is sampled in world space (so the water stands still and the
+    // boat runs past it) with a slow drift to make it churn.
+    const wRel = P.xz.sub(wakePos);
+    const wAft = wRel.x.mul(wakeDir.x).add(wRel.y.mul(wakeDir.y)).negate();
+    const wLat = wRel.x.mul(wakeDir.y).sub(wRel.y.mul(wakeDir.x));
+    const aft = wAft.max(0.0);
+    const latAbs = wLat.abs();
+    const trailW = float(1.5).add(aft.mul(0.055));
+    const trailT = latAbs.div(trailW);
+    const trail = exp(trailT.mul(trailT).negate()).mul(exp(aft.mul(-0.028)));
+    const armDist = latAbs.sub(aft.mul(0.34));
+    const armW = float(0.65).add(aft.mul(0.032));
+    const armT = armDist.div(armW);
+    const armFoam = exp(armT.mul(armT).negate()).mul(exp(aft.mul(-0.020))).mul(smoothstep(2.0, 9.0, aft));
+    const behind = smoothstep(-2.0, 5.0, wAft).mul(smoothstep(75.0, 38.0, aft));
+    const wn1 = texture(detailTexture(), P.xz.mul(0.55).add(vec2(uniforms.time.mul(0.03), uniforms.time.mul(-0.02)))).g;
+    const wn2 = texture(detailTexture(), P.xz.mul(1.25).add(vec2(0.31, 0.7))).r;
+    const foamTex = smoothstep(0.24, 0.86, wn1.mul(0.55).add(wn2.mul(0.45)));
+    const wakeFoam = trail.mul(1.35).add(armFoam.mul(0.85)).mul(foamTex).mul(behind).clamp(0, 1);
+    const fromAbove = mix(fromAboveBase, color('#eef8f5'), wakeFoam.mul(0.86));
 
     return vec4(select(below, fromBelow, fromAbove), 1);
   })();

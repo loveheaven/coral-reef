@@ -1,12 +1,14 @@
 // Two GLB models (a manta ray and a small yacht) dropped into the reef: one manta
 // cruises beside the shallow blacktips by the island, the other near the turtle's
-// deep loop off the reef, and the yacht is moored off the water villas.
+// deep loop off the reef, and the yacht steams a slow loop around the island with a
+// Kelvin wake trailing behind it.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { waveHeight } from '../world/waves.js';
 import { seabed, ISLAND } from '../world/layout.js';
 import { islandShore } from '../world/island.js';
+import { wakePos, wakeDir } from '../world/surface.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -45,7 +47,7 @@ function makeManta(source, animations, { center, radius, speed, phase, bob, wing
   };
 }
 
-function makeYacht(source, { x, z, heading, length }) {
+function makeYacht(source, { islandX, islandZ, radius, speed, angle0, length }) {
   const holder = new THREE.Group();
   const inner = source;
   let box = new THREE.Box3().setFromObject(inner);
@@ -76,21 +78,30 @@ function makeYacht(source, { x, z, heading, length }) {
   // Draft: keel sits 0.35m under the waterline, leaving the stern and swim
   // platform clear of the water (it used to sink with a 0.8m draft).
   const draft = 0.35;
-  holder.position.set(x, -draft, z);
-  const yaw = heading;
-  const base = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw);
+  holder.position.set(islandX + Math.cos(angle0) * radius, -draft, islandZ + Math.sin(angle0) * radius);
+  const base = new THREE.Quaternion();
+  const yAxis = V(0, 1, 0);
   const tilt = new THREE.Quaternion();
   const euler = new THREE.Euler();
   return {
     holder,
     update(dt, time) {
+      // a steady counter-clockwise lap around the island
+      const a = angle0 + (time * speed) / radius;
+      const x = islandX + Math.cos(a) * radius;
+      const z = islandZ + Math.sin(a) * radius;
+      const dirX = -Math.sin(a), dirZ = Math.cos(a);
       const h = waveHeight(x, z, time);
-      holder.position.y = -draft + h * 0.8;
+      holder.position.set(x, -draft + h * 0.8, z);
       const sx = (waveHeight(x + 2, z, time) - waveHeight(x - 2, z, time)) / 4;
       const sz = (waveHeight(x, z + 2, time) - waveHeight(x, z - 2, time)) / 4;
       euler.set(sz * 0.45, 0, -sx * 0.45);
       tilt.setFromEuler(euler);
+      // the model's bow points along -X, so face it the other way along the tangent
+      base.setFromAxisAngle(yAxis, Math.atan2(-dirZ, dirX) + Math.PI);
       holder.quaternion.copy(tilt).multiply(base);
+      wakePos.value.set(x, z);
+      wakeDir.value.set(dirX, dirZ);
     },
   };
 }
@@ -166,7 +177,10 @@ export async function createGlbFauna() {
   try {
     const yachtGltf = await loader.loadAsync('/model/small_yacht.glb');
     // moored off the water-villa jetty on the island's east side
-    const yacht = makeYacht(yachtGltf.scene, { x: 152, z: -46, heading: -0.9, length: 12 });
+    // Steams a slow loop around the island, outside the water-villa jetty (radius 115m).
+    const yacht = makeYacht(yachtGltf.scene, {
+      islandX: ISLAND.x, islandZ: ISLAND.z, radius: 115, speed: 5.2, angle0: 0.844, length: 12,
+    });
     group.add(yacht.holder);
     parts.push(yacht);
   } catch (error) {
