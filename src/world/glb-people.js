@@ -9,6 +9,7 @@ import { createSwimRoute } from './swim-route.js';
 import { waveHeight } from './waves.js';
 import swimmerAsset from '../../model/runtime/report.json';
 import seatedAsset from '../../model/runtime/seated-report.json';
+import beachAssets from '../../model/runtime/beach-report.json';
 
 const V3 = () => new THREE.Vector3();
 
@@ -104,7 +105,7 @@ export async function createGlbPeople(yacht) {
     // Loaded orientation is already upright sitting with legs spread; skip the auto-stand-up rotation.
     { url: seatedAsset.url, height: 0.85, x: -2.7, y: 2.06, z: 0.04, ry: -Math.PI / 2, upright: true },
     // stern cockpit bench/sofa, facing the yacht's left side (model +Z), moved 1m toward the bow
-    { url: '/model/floral_bikini_seated.glb', height: 0.95, x: 2.9, y: 0.97, z: -0.6, ry: 0 },
+    { url: beachAssets.floral_bikini_seated.url, height: 0.95, x: 2.9, y: 0.97, z: -0.6, ry: 0 },
   ];
   if (yacht) {
     for (const p of seated) {
@@ -135,8 +136,8 @@ export async function createGlbPeople(yacht) {
 
   // --- around the beach loungers ---
   const beach = [
-    { url: '/model/emerald_green_bikini.glb', height: 1.66, along: -1.4, sea: -0.7, yaw: 2.3, patch: true },
-    { url: '/model/teal_bikini_model.glb', height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
+    { url: beachAssets.emerald_green_bikini.url, height: 1.66, along: -1.4, sea: -0.7, yaw: 2.3, patch: true },
+    { url: beachAssets.teal_bikini_model.url, height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
   ];
   for (const p of beach) {
     try {

@@ -61,6 +61,11 @@ in `model/runtime/`. Upload that hashed object before deploying. Keep the legacy
 R2 key `bikini_woman_seated.glb` uncompressed for cached clients without a Meshopt
 decoder; never overwrite a legacy URL with a decoder-incompatible asset.
 
+Emerald, Teal and Floral follow the same policy: Git stores their lossless
+compressed models; dev/build run `pnpm assets:beach` to generate hashed copies
+and `model/runtime/beach-report.json`. Upload those three hashed objects to R2
+before deploying. Keep their original unversioned R2 objects for old clients.
+
 A push to `main` builds the site and publishes it to GitHub Pages
 ([workflow](.github/workflows/pages.yml)).
 

@@ -7,8 +7,9 @@
   "scripts": {
     "assets:swimmer": "python3 scripts/build-swimmer-runtime.py",
     "assets:seated": "node scripts/stage-seated-runtime.mjs",
-    "dev": "pnpm assets:swimmer && pnpm assets:seated && vite",
-    "build": "pnpm assets:swimmer && pnpm assets:seated && vite build",
+    "assets:beach": "node scripts/stage-beach-runtime.mjs",
+    "dev": "pnpm assets:swimmer && pnpm assets:seated && pnpm assets:beach && vite",
+    "build": "pnpm assets:swimmer && pnpm assets:seated && pnpm assets:beach && vite build",
     "preview": "vite preview",
     "test": "node scripts/react.mjs && node scripts/touch.mjs",
     "perf": "node scripts/perf.mjs --built",
