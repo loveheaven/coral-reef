@@ -72,6 +72,11 @@ GPU allocation (including mipmaps). Dev/build run `pnpm assets:nathan`
 under `model/runtime/`. Upload this object before deployment. The desktop GLB,
 geometry, skeleton and animation are preserved; only the mobile texture is resized.
 
+The Git palm model uses lossless WebP for eight textures and retains the original
+leaf-color PNG to preserve every RGBA pixel. Dev/build run `pnpm assets:palm`
+to stage its hashed GLB and `palm-report.json` in `model/runtime/`. Upload the
+hashed object before deployment; keep the legacy R2 palm key for old pages.
+
 A push to `main` builds the site and publishes it to GitHub Pages
 ([workflow](.github/workflows/pages.yml)).
 

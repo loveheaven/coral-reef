@@ -3,13 +3,14 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { IMPORTED_PALM_SPOTS } from './island.js';
+import palmAsset from '../../model/runtime/palm-report.json';
 
 export async function createGlbPalms() {
   const group = new THREE.Group();
   group.name = 'glb-palms';
   try {
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync('/model/palm.glb');
+    const gltf = await loader.loadAsync(palmAsset.url);
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
