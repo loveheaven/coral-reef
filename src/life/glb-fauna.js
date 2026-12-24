@@ -85,6 +85,16 @@ function makeYacht(source, { islandX, islandZ, radius, speed, angle0, length }) 
   const euler = new THREE.Euler();
   return {
     holder,
+    /** Place a metre-scaled object on the deck: (x, y, z) in metres from the boat's origin. */
+    attach(object, x, y, z, ry = 0) {
+      const wrap = new THREE.Group();
+      wrap.scale.setScalar(1 / s);
+      wrap.position.set(x / s, y / s, z / s);
+      wrap.rotation.y = ry;
+      wrap.add(object);
+      holder.add(wrap);
+      return wrap;
+    },
     update(dt, time) {
       // a steady counter-clockwise lap around the island
       const a = angle0 + (time * speed) / radius;
@@ -189,6 +199,7 @@ export async function createGlbFauna() {
 
   return {
     group,
+    yacht: parts.find((p) => p.attach) ?? null,
     update(dt, time) {
       for (const p of parts) p.update(dt, time);
     },

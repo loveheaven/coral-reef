@@ -16,10 +16,11 @@ import { createTurtle } from './life/turtle.js';
 import { createIndividuals } from './life/individuals.js';
 import { createSenses } from './life/senses.js';
 import { createMarineSnow, createParticlePool } from './fx/particles.js';
-import { createIsland, setSwashEnabled } from './world/island.js';
+import { createIsland } from './world/island.js';
 import { createGlbFauna } from './life/glb-fauna.js';
 import { createGlbPalms } from './world/glb-palms.js';
 import { createGlbCrabs } from './world/glb-crabs.js';
+import { createGlbPeople } from './world/glb-people.js';
 import { createJellyfish } from './life/jellyfish.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
@@ -116,6 +117,10 @@ async function main() {
   scene.add(glbCrabs.group);
   systems.push(glbCrabs);
 
+  const glbPeople = await createGlbPeople(glbFauna.yacht);
+  scene.add(glbPeople.group);
+  systems.push(glbPeople);
+
   const jellyfish = createJellyfish();
   scene.add(jellyfish.group);
   systems.push(jellyfish);
@@ -136,10 +141,14 @@ async function main() {
   // Aerial overview (V): pull the camera up above the whole reef. The swimmer keeps its state underneath.
   let overview = false;
   const overviewState = { toggle() { overview = !overview; }, isActive: () => overview };
-  let swashEnabled = true;
-  const swashState = {
-    toggle() { swashEnabled = !swashEnabled; setSwashEnabled(swashEnabled); },
-    isActive: () => swashEnabled,
+  // Global animation pause / resume (HUD button or B).
+  let animPaused = false;
+  const animState = {
+    toggle() {
+      animPaused = !animPaused;
+      world.timeScale = animPaused ? 0 : 1;
+    },
+    isActive: () => !animPaused,
   };
   let overviewMix = 0;
   const upAxis = new THREE.Vector3(0, 1, 0);
@@ -194,7 +203,7 @@ async function main() {
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
   const aerialMatrix = new THREE.Matrix4();
-  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, swash: swashState });
+  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState });
 
   let baseFov = 62;
   const resize = () => {
@@ -222,11 +231,11 @@ async function main() {
     post.render();
   }
 
-  const tick = (dt) => {
+  const tick = (dt, realDt = dt) => {
     world.time += dt;
     uniforms.time.value = world.time;
     // you move first: the fish, the turtle and the culling all react to where you are
-    swimmer.update(dt, world.time, baseFov);
+    swimmer.update(realDt, world.time, baseFov);
     if (overview || overviewMix > 0.001) {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
@@ -234,13 +243,13 @@ async function main() {
     // ArrowLeft / ArrowRight orbit the overview around the reef, like turning in the water.
     // WASD pans the aim point so you can drift over the island, and the wheel zooms in.
     if (overview) {
-      aerialYaw -= swimmer.input.turn * 1.2 * dt;
+      aerialYaw -= swimmer.input.turn * 1.2 * realDt;
       const zoomDir = (zoomKeys.has('in') ? 1 : 0) - (zoomKeys.has('out') ? 1 : 0);
-      if (zoomDir) aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-zoomDir * 1.4 * dt)));
+      if (zoomDir) aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-zoomDir * 1.4 * realDt)));
       const f = swimmer.input.forward, s = swimmer.input.strafe;
       if (f || s) {
         const sinY = Math.sin(aerialYaw), cosY = Math.cos(aerialYaw);
-        const speed = 16 * (aerialRadius / 180) * dt;
+        const speed = 16 * (aerialRadius / 180) * realDt;
         aerialTarget.x = Math.max(-150, Math.min(160, aerialTarget.x + (-sinY * f + cosY * s) * speed));
         aerialTarget.z = Math.max(-180, Math.min(160, aerialTarget.z + (-cosY * f - sinY * s) * speed));
       }
@@ -253,7 +262,7 @@ async function main() {
     );
     aerialMatrix.lookAt(aerialPosition, aerialTarget, upAxis);
     aerialQuaternion.setFromRotationMatrix(aerialMatrix);
-    overviewMix += ((overview ? 1 : 0) - overviewMix) * (1 - Math.exp(-dt * 3.5));
+    overviewMix += ((overview ? 1 : 0) - overviewMix) * (1 - Math.exp(-realDt * 3.5));
     if (overviewMix > 0.001) {
       const k = overviewMix * overviewMix * (3 - 2 * overviewMix);
       camera.position.lerpVectors(swimPosition, aerialPosition, k);
@@ -273,9 +282,9 @@ async function main() {
 
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
-    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)) * world.timeScale;
+    const rawDt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
-    if (!world.frozen) tick(dt);
+    if (!world.frozen) tick(rawDt * world.timeScale, rawDt);
   });
 
   let framesShown = 0;
