@@ -20,6 +20,7 @@ import { createIsland, setSwashEnabled } from './world/island.js';
 import { createGlbFauna } from './life/glb-fauna.js';
 import { createGlbPalms } from './world/glb-palms.js';
 import { createGlbCrabs } from './world/glb-crabs.js';
+import { createJellyfish } from './life/jellyfish.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
@@ -114,6 +115,10 @@ async function main() {
   const glbCrabs = await createGlbCrabs();
   scene.add(glbCrabs.group);
   systems.push(glbCrabs);
+
+  const jellyfish = createJellyfish();
+  scene.add(jellyfish.group);
+  systems.push(jellyfish);
 
   const surface = createSurface();
   scene.add(surface.mesh);
