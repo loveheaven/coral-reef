@@ -2,6 +2,7 @@
 // standing/walking on the sand, and the Russian swimmer's offshore circuit.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { beachLoungerSpot, islandGroundAt, islandShore } from './island.js';
 import { ISLAND } from './layout.js';
 import { createSwimRoute } from './swim-route.js';
@@ -92,7 +93,7 @@ export async function createGlbPeople(yacht) {
   const group = new THREE.Group();
   group.name = 'glb-people';
   const parts = [];
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const spot = beachLoungerSpot();
   const outX = Math.cos(spot.a), outZ = Math.sin(spot.a);
   const tanX = -Math.sin(spot.a), tanZ = Math.cos(spot.a);
@@ -100,7 +101,7 @@ export async function createGlbPeople(yacht) {
   // --- seated on the yacht's aft sunpad ---
   const seated = [
     // Loaded orientation is already upright sitting with legs spread; skip the auto-stand-up rotation.
-    { url: '/model/bikini_woman_seated.glb', height: 0.85, x: -2.7, y: 2.06, z: 0.04, ry: -Math.PI / 2, upright: true },
+    { url: '/model/bikini_woman_seated.glb?v=9a4794b71883', height: 0.85, x: -2.7, y: 2.06, z: 0.04, ry: -Math.PI / 2, upright: true },
     // stern cockpit bench/sofa, facing the yacht's left side (model +Z), moved 1m toward the bow
     { url: '/model/floral_bikini_seated.glb', height: 0.95, x: 2.9, y: 0.97, z: -0.6, ry: 0 },
   ];
