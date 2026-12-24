@@ -5,6 +5,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beachLoungerSpot, islandGroundAt, islandShore } from './island.js';
 import { ISLAND } from './layout.js';
 import { createSwimRoute } from './swim-route.js';
+import { waveHeight } from './waves.js';
+import swimmerAsset from '../../model/runtime/report.json';
 
 const V3 = () => new THREE.Vector3();
 
@@ -154,14 +156,15 @@ export async function createGlbPeople(yacht) {
   // Root motion belongs to the route, not the clip (which also advances its hips).
   // Re-anchor at the pelvis each frame to avoid double travel and loop snapping.
   let russian = null;
-  const swimRoute = createSwimRoute(), swimPosition = V3(), swimTangent = V3(), hipOffset = V3();
+  const swimRoute = createSwimRoute(), swimPosition = V3(), swimTangent = V3(), hipOffset = V3(), headPosition = V3();
   try {
-    const gltf = await loader.loadAsync('/model/realistic_old_russian_guy_swim.glb');
+    const gltf = await loader.loadAsync(swimmerAsset.url);
     russian = prepare(gltf, 1.76, { animation: 'Swim', upright: true });
     russian.holder.name = 'russian-swimmer';
     russian.holder.rotation.order = 'YXZ';
     russian.hip = gltf.scene.getObjectByName('CC_Base_Hip_02');
-    if (!russian.hip) throw new Error('Missing Russian hip bone');
+    russian.head = gltf.scene.getObjectByName('CC_Base_Head_038');
+    if (!russian.hip || !russian.head) throw new Error('Missing Russian hip/head bone');
     russian.holder.userData.routeDuration = swimRoute.duration;
     russian.holder.userData.animation = 'Swim';
     group.add(russian.holder);
@@ -179,6 +182,11 @@ export async function createGlbPeople(yacht) {
     swimRoute.sample(time, swimPosition, swimTangent);
     holder.position.copy(swimPosition);
     holder.rotation.set(-Math.asin(swimTangent.y), Math.atan2(swimTangent.x, swimTangent.z), 0);
+    holder.updateMatrixWorld(true);
+    // Float at the head rather than holding the pelvis at a fixed depth.
+    // The head joint sits just under the surface; the skull/back of head emerges.
+    russian.head.getWorldPosition(headPosition);
+    holder.position.y += waveHeight(headPosition.x, headPosition.z, time) - 0.035 - headPosition.y;
     holder.updateMatrixWorld(true);
   };
   if (russian) { russian.mixer.update(0); updateSwimmer(0); }

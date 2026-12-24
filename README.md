@@ -45,6 +45,16 @@ pnpm dev        # live development server
 pnpm build      # writes the static site to dist/
 ```
 
+Python 3 is required: `pnpm dev` and `pnpm build` first generate the swimming
+runtime asset with `pnpm assets:swimmer`. The full 76.39 MB source
+`model/realistic_old_russian_guy_swim.glb` retains both animations and all morphs.
+The ignored `model/runtime/` directory contains a 10.89 MB Swim-only derivative
+and `report.json`, whose content-hashed URL is imported by the scene. Do not
+commit the derivative. For Cloudflare deployment, upload the generated GLB
+to R2 bucket `coral-reef-models` at `runtime/<generated filename>` before
+deploying the site. The previous animated-only source is preserved in Git
+history; its animation is also included in the full Swim source.
+
 A push to `main` builds the site and publishes it to GitHub Pages
 ([workflow](.github/workflows/pages.yml)).
 
