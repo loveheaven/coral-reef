@@ -3,7 +3,8 @@
 // Keyboard, mouse and touch all end up as the same few numbers in `input`.
 import * as THREE from 'three/webgpu';
 import { waveHeight } from '../world/waves.js';
-import { seabed } from '../world/layout.js';
+import { seabed, ISLAND } from '../world/layout.js';
+import { islandShore } from '../world/island.js';
 import { clamp, mix } from '../core/noise.js';
 
 const CENTRE = { x: -6, z: -14 };
@@ -295,13 +296,34 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     }
     const ox = position.x - CENTRE.x, oz = position.z - CENTRE.z;
     const away = Math.hypot(ox, oz);
-    const limit = state === 'under' ? 54 : 68;
+    // A corridor toward the island lets you swim to its beach; elsewhere the
+    // gentle current keeps you over the reef.
+    const toIslandX = ISLAND.x - CENTRE.x, toIslandZ = ISLAND.z - CENTRE.z;
+    const toIsland = Math.hypot(toIslandX, toIslandZ);
+    const alongIsland = (ox * toIslandX + oz * toIslandZ) / toIsland;
+    const acrossIsland = Math.abs((ox * toIslandZ - oz * toIslandX) / toIsland);
+    const islandCorridor = alongIsland > 0 && acrossIsland < 58;
+    const limit = islandCorridor ? toIsland : state === 'under' ? 54 : 68;
     if (away > limit) {
       // a gentle current brings you back
       const push = Math.min(4, (away - limit) * 0.8) * dt;
       velocity.x -= (ox / away) * push;
       velocity.z -= (oz / away) * push;
-      if (away > limit + 12) { position.x = CENTRE.x + (ox / away) * (limit + 12); position.z = CENTRE.z + (oz / away) * (limit + 12); }
+      if (!islandCorridor && away > limit + 12) { position.x = CENTRE.x + (ox / away) * (limit + 12); position.z = CENTRE.z + (oz / away) * (limit + 12); }
+    }
+
+    // stop at the island's waterline instead of swimming onto the beach
+    const ix = position.x - ISLAND.x, iz = position.z - ISLAND.z;
+    const dIsland = Math.hypot(ix, iz);
+    if (dIsland > 0.001) {
+      const keepOut = islandShore(Math.atan2(iz, ix)) + 1.5;
+      if (dIsland < keepOut) {
+        const ux = ix / dIsland, uz = iz / dIsland;
+        position.x = ISLAND.x + ux * keepOut;
+        position.z = ISLAND.z + uz * keepOut;
+        const inward = velocity.x * ux + velocity.z * uz;
+        if (inward < 0) { velocity.x -= ux * inward; velocity.z -= uz * inward; }
+      }
     }
 
     // exhale now and then

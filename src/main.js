@@ -114,7 +114,20 @@ async function main() {
   senses.listen(swimmer);
   const breach = createBreach({ swimmer, particles, post, renderer, camera, world });
   const audio = createLiveAudio({ swimmer, camera, fishes });
-  if (FLAGS.hud) createHud({ swimmer, audio });
+  // Aerial overview (V): pull the camera up above the whole reef. The swimmer keeps its state underneath.
+  let overview = false;
+  const overviewState = { toggle() { overview = !overview; }, isActive: () => overview };
+  let overviewMix = 0;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  const aerialTarget = new THREE.Vector3(15, 0, -45);
+  const aerialOffset = new THREE.Vector3(-85, 78, 140);
+  const aerialPosition = new THREE.Vector3();
+  let aerialYaw = 0;
+  const swimPosition = new THREE.Vector3();
+  const swimQuaternion = new THREE.Quaternion();
+  const aerialQuaternion = new THREE.Quaternion();
+  const aerialMatrix = new THREE.Matrix4();
+  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState });
 
   let baseFov = 62;
   const resize = () => {
@@ -147,6 +160,21 @@ async function main() {
     uniforms.time.value = world.time;
     // you move first: the fish, the turtle and the culling all react to where you are
     swimmer.update(dt, world.time, baseFov);
+    if (overview || overviewMix > 0.001) {
+      swimPosition.copy(camera.position);
+      swimQuaternion.copy(camera.quaternion);
+    }
+    // ArrowLeft / ArrowRight orbit the overview around the reef, like turning in the water
+    if (overview) aerialYaw -= swimmer.input.turn * 1.2 * dt;
+    aerialPosition.copy(aerialOffset).applyAxisAngle(upAxis, aerialYaw).add(aerialTarget);
+    aerialMatrix.lookAt(aerialPosition, aerialTarget, upAxis);
+    aerialQuaternion.setFromRotationMatrix(aerialMatrix);
+    overviewMix += ((overview ? 1 : 0) - overviewMix) * (1 - Math.exp(-dt * 3.5));
+    if (overviewMix > 0.001) {
+      const k = overviewMix * overviewMix * (3 - 2 * overviewMix);
+      camera.position.lerpVectors(swimPosition, aerialPosition, k);
+      camera.quaternion.copy(swimQuaternion).slerp(aerialQuaternion, k);
+    }
     senses.update(dt, world.time, camera, swimmer, turtle);
     for (const s of systems) s.update(dt, world.time, camera);
     breach.update(dt, world.time);

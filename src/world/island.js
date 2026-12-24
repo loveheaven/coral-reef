@@ -24,6 +24,11 @@ function coastline(a, isle = ISLAND) {
   return isle.r * (1 + fbm2(Math.cos(a) * 1.7 + 5 + (isle.seed ?? 0), Math.sin(a) * 1.7, 3) * 0.42);
 }
 
+/** Distance from the island's centre to its waterline along angle a (radians). */
+export function islandShore(angle, isle = ISLAND) {
+  return coastline(angle, isle);
+}
+
 /** Ground height of the island at distance d from its centre, along angle a. */
 function ground(d, a, isle = ISLAND) {
   const edge = coastline(a, isle);
@@ -450,10 +455,97 @@ function terns(count = 7) {
   };
 }
 
+/** Two blue sun loungers with one round blue parasol between them, on the island's beach facing the lagoon. */
+function beachLounger() {
+  const group = new THREE.Group();
+  group.name = 'beach-loungers';
+
+  const fab = (hex, rough = 0.9) => {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: rough });
+    m.colorNode = color(hex);
+    return m;
+  };
+  const blue = fab('#1d6fbf', 0.86);
+  const blueLight = fab('#3d8fd8', 0.86);
+  const frame = fab('#efece2', 0.6);
+  const wood = fab('#b8916a', 0.8);
+  const baseMat = fab('#3c4146', 0.7);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const part = (mat, sx, sy, sz, x, y, z, rx = 0) => {
+    const m = new THREE.Mesh(box, mat);
+    m.position.set(x, y, z);
+    m.scale.set(sx, sy, sz);
+    m.rotation.set(rx, 0, 0);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    return m;
+  };
+
+  // A pair of loungers side by side, one parasol shared between them.
+  for (const side of [-0.64, 0.64]) {
+    // frame rails and legs (local +Z points to the water, -Z to the palms)
+    for (const dx of [-0.31, 0.31]) part(frame, 0.06, 0.08, 1.95, side + dx, 0.26, 0.08);
+    for (const dx of [-0.31, 0.31]) for (const z of [-0.74, 0.9]) part(frame, 0.07, 0.24, 0.07, side + dx, 0.12, z);
+    part(frame, 0.68, 0.05, 0.07, side, 0.34, -0.82);
+    part(frame, 0.68, 0.05, 0.07, side, 0.34, 0.98);
+
+    // seat cushion and reclined back rest in a bright beach blue
+    part(blue, 0.6, 0.07, 1.16, side, 0.36, 0.36);
+    part(blue, 0.6, 0.07, 0.86, side, 0.57, -0.34, 0.62);
+    part(blueLight, 0.44, 0.09, 0.3, side, 0.83, -0.62, 0.62);
+  }
+
+  // parasol in the middle: pole, base and a round canopy with a pale rim
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 2.35, 10), wood);
+  pole.position.set(0, 1.2, -0.72);
+  pole.castShadow = true;
+  group.add(pole);
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.07, 18), baseMat);
+  stand.position.set(0, 0.05, -0.72);
+  stand.castShadow = true;
+  group.add(stand);
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.46, 28, 1, true), new THREE.MeshStandardNodeMaterial({
+    roughness: 0.92, side: THREE.DoubleSide,
+  }));
+  canopy.material.colorNode = color('#1a66b6');
+  canopy.material.emissiveNode = color('#0b2c52').mul(0.25);
+  canopy.position.set(0, 2.38, -0.72);
+  canopy.castShadow = true;
+  group.add(canopy);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.025, 6, 28), fab('#e9e6db', 0.8));
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(0, 2.16, -0.72);
+  group.add(rim);
+
+  // Sit on the beach facing the reef: pick the spot where the swimmer comes ashore.
+  const a = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;
+  const d = coastline(a, ISLAND) - 2.4;
+  const x = ISLAND.x + Math.cos(a) * d;
+  const z = ISLAND.z + Math.sin(a) * d;
+  const heightAt = (px, pz) => {
+    const dx = px - ISLAND.x, dz = pz - ISLAND.z;
+    return ground(Math.hypot(dx, dz), Math.atan2(dz, dx), ISLAND);
+  };
+  const y = heightAt(x, z);
+  const e = 0.35;
+  const nx = heightAt(x - e, z) - heightAt(x + e, z);
+  const nz = heightAt(x, z - e) - heightAt(x, z + e);
+  const normal = V(nx, 2 * e, nz).normalize();
+  const out = V(Math.cos(a), 0, Math.sin(a));
+  const forward = out.clone().addScaledVector(normal, -out.dot(normal)).normalize();
+  const right = normal.clone().cross(forward).normalize();
+  const basis = new THREE.Matrix4().makeBasis(right, normal, forward);
+  group.position.set(x, y, z);
+  group.quaternion.setFromRotationMatrix(basis);
+  group.traverse((o) => { o.matrixAutoUpdate = true; });
+  return group;
+}
+
 export function createIsland() {
   const group = new THREE.Group();
   group.name = 'island';
-  group.add(islandGround(), vegetation(), villas());
+  group.add(islandGround(), vegetation(), villas(), beachLounger());
   for (const isle of ISLETS) group.add(islandGround(isle), vegetation(isle, { palmCount: Math.round(isle.r * 1.1), shrubCount: Math.round(isle.r * 3.4) }));
 
   const boat = dhoni();

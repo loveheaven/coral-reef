@@ -7,6 +7,7 @@ import { IS_TOUCH } from '../core/config.js';
 const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9H4z"/>';
 const ON = `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}<path class="s" d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.5 8.5 0 0 1 0 12"/></svg>`;
 const OFF = `<svg viewBox="0 0 24 24" aria-hidden="true">${SPEAKER}<path class="s" d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>`;
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle class="s" cx="12" cy="12" r="2.6"/></svg>';
 const CHEVRON = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="${up ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
 
 const el = (tag, className, html = '') => {
@@ -108,7 +109,7 @@ function createTouchControls({ root, swimmer }) {
   };
 }
 
-export function createHud({ swimmer, audio }) {
+export function createHud({ swimmer, audio, overview }) {
   const root = el('div', `hud${IS_TOUCH ? ' touch' : ''}`);
 
   const hint = el('div', 'hint', IS_TOUCH
@@ -133,6 +134,22 @@ export function createHud({ swimmer, audio }) {
   }
   root.append(sound);
   addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.repeat) { audio.toggle(); label(); } });
+
+  if (overview) {
+    const view = el('button', 'round overview', EYE);
+    const labelView = () => {
+      view.setAttribute('aria-label', overview.isActive() ? 'Back to the water' : 'Aerial overview');
+      view.setAttribute('aria-pressed', String(overview.isActive()));
+      view.title = `${overview.isActive() ? 'Back to the water' : 'Aerial overview'} (V)`;
+    };
+    labelView();
+    view.type = 'button';
+    view.addEventListener('click', (e) => { e.stopPropagation(); overview.toggle(); labelView(); view.blur(); });
+    root.append(view);
+    addEventListener('keydown', (e) => {
+      if (e.code === 'KeyV' && !e.repeat) { e.preventDefault(); overview.toggle(); labelView(); }
+    });
+  }
 
   const touch = IS_TOUCH ? createTouchControls({ root, swimmer }) : null;
 
