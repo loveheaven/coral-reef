@@ -12,6 +12,7 @@ const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M8 
 const SWASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2 16c2.5-2 4-2 6.5 0s4 2 6.5 0 4-2 6.5 0"/><path class="s" d="M2 20c2.5-2 4-2 6.5 0s4 2 6.5 0 4-2 6.5 0"/><path class="s" d="M6 10c1.8-3.5 4-5 6-5s4.2 1.5 6 5"/></svg>';
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle class="s" cx="12" cy="12" r="2.6"/></svg>';
 const CHEVRON = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="${up ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
+const ZOOM = (plus) => `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="s" cx="10.5" cy="10.5" r="6.5"/><path class="s" d="M15.2 15.2L21 21"/><path class="s" d="${plus ? 'M7.5 10.5h6M10.5 7.5v6' : 'M7.5 10.5h6'}"/></svg>`;
 
 const el = (tag, className, html = '') => {
   const e = document.createElement(tag);
@@ -79,6 +80,8 @@ function createTouchControls({ root, swimmer }) {
   };
   const up = hold('up', CHEVRON(true), 'up', 'Swim up');
   const down = hold('down', CHEVRON(false), 'down', 'Swim down');
+  const zin = hold('zin', ZOOM(true), 'zoomIn', 'Zoom in');
+  const zout = hold('zout', ZOOM(false), 'zoomOut', 'Zoom out');
   root.append(pad);
 
   const stick = el('div', 'stick', '<i></i>');
@@ -107,6 +110,8 @@ function createTouchControls({ root, swimmer }) {
       const playing = mode !== 'start';
       show(up.b, playing && mode === 'under');
       show(down.b, playing && (mode === 'under' || mode === 'float'));
+      show(zin.b, playing);
+      show(zout.b, playing);
       for (const h of holds) if (!shown.get(h.b)) h.drop();
     },
   };

@@ -48,7 +48,7 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
   const stick = { x: 0, y: 0 };
-  const buttons = { up: false, down: false };
+  const buttons = { up: false, down: false, zoomIn: false, zoomOut: false };
   const listeners = [];
   const emit = (type, data = {}) => { for (const l of listeners) l(type, data); };
 

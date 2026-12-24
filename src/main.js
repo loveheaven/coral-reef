@@ -206,6 +206,9 @@ async function main() {
   if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState });
 
   let baseFov = 62;
+  // The zoom buttons (touch) and +/- keys scale the view: in the water a narrower FOV, in the aerial overview
+  // a shorter orbit radius. Wheel and trackpad scrolling still zoom the overview alone.
+  let swimZoom = 1;
   const resize = () => {
     renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight, quality.maxPixels));
     renderer.setSize(innerWidth, innerHeight);
@@ -234,8 +237,11 @@ async function main() {
   const tick = (dt, realDt = dt) => {
     world.time += dt;
     uniforms.time.value = world.time;
+    const zoomDir = Math.max(-1, Math.min(1,
+      (zoomKeys.has('in') || swimmer.buttons.zoomIn ? 1 : 0) - (zoomKeys.has('out') || swimmer.buttons.zoomOut ? 1 : 0)));
+    if (zoomDir && !overview) swimZoom = Math.max(0.5, Math.min(1.35, swimZoom * Math.exp(-zoomDir * 1.2 * realDt)));
     // you move first: the fish, the turtle and the culling all react to where you are
-    swimmer.update(realDt, world.time, baseFov);
+    swimmer.update(realDt, world.time, baseFov * swimZoom);
     if (overview || overviewMix > 0.001) {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
@@ -244,7 +250,6 @@ async function main() {
     // WASD pans the aim point so you can drift over the island, and the wheel zooms in.
     if (overview) {
       aerialYaw -= swimmer.input.turn * 1.2 * realDt;
-      const zoomDir = (zoomKeys.has('in') ? 1 : 0) - (zoomKeys.has('out') ? 1 : 0);
       if (zoomDir) aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-zoomDir * 1.4 * realDt)));
       const f = swimmer.input.forward, s = swimmer.input.strafe;
       if (f || s) {
