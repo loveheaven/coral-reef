@@ -98,24 +98,26 @@
                                 -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
   .touch .hint { bottom: calc(22px + env(safe-area-inset-bottom)); padding: 9px 22px 10px; gap: 2px; transition: opacity .45s; }
   .touch .hint b { font-size: 18px; }
+  /* Fit all seven buttons in one safe-area-aware column, including short landscape screens. */
+  .touch .hud { --control-size: min(44px, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 60px) / 7)); }
+  .touch .round { width: var(--control-size); height: var(--control-size); }
   .touch .sound { top: calc(12px + env(safe-area-inset-top)); }
-  .touch .overview { top: calc(62px + env(safe-area-inset-top)); }
-  .touch .anim { top: calc(112px + env(safe-area-inset-top)); }
+  .touch .overview { top: calc(18px + var(--control-size) + env(safe-area-inset-top)); }
+  .touch .anim { top: calc(24px + 2 * var(--control-size) + env(safe-area-inset-top)); }
   /* a touch over bright sand and sky needs a little more body than the desktop's glass */
   .touch .round { background: rgba(3, 44, 68, .46); box-shadow: 0 2px 14px rgba(0, 30, 50, .16); -webkit-tap-highlight-color: transparent; }
   .touch .round.held { background: rgba(3, 44, 68, .66); }
   .touch .ctl { opacity: 0; visibility: hidden; pointer-events: none;
                 transition: opacity .22s ease, transform .32s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .32s, background .15s; }
   .touch .ctl.show { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
-  /* the right thumb: one column, zoom in / zoom out over up / down (kept a little in from the corner so the
-     column never runs into the round buttons at the top right on a short landscape screen) */
-  .pad { position: absolute; right: calc(88px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); width: 60px; height: 276px; }
-  .pad .round { position: absolute; left: 0; bottom: 0; width: 60px; height: 60px; }
-  .pad svg { width: 28px; height: 28px; }
-  .pad .down { bottom: 0; transform: translateY(12px) scale(.9); }
-  .pad .up { bottom: 72px; transform: translateY(-12px) scale(.9); }
-  .pad .zout { bottom: 144px; transform: translateY(-12px) scale(.9); }
-  .pad .zin { bottom: 216px; transform: translateY(-12px) scale(.9); }
+  /* The right thumb shares the top buttons' edge, diameter and icon size. */
+  .pad { position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom));
+         display: flex; flex-direction: column; gap: 6px; width: var(--control-size, 44px); }
+  .pad .round { flex: none; transform: translateY(12px) scale(.9); }
+  .pad .zin { order: 0; }
+  .pad .zout { order: 1; }
+  .pad .up { order: 2; }
+  .pad .down { order: 3; }
   /* the stick comes up wherever the left thumb lands; pushed to its rim it brightens: faster */
   .stick { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .15s; }
   .stick.on { opacity: 1; }
