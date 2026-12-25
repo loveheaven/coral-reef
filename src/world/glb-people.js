@@ -140,12 +140,15 @@ export async function createGlbPeople(yacht) {
   const beach = [
     { url: beachAssets.emerald_green_bikini.url, height: 1.66, along: -1.4, sea: -0.7, yaw: 2.3, patch: true },
     { url: beachAssets.teal_bikini_model.url, height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
+    // Sasha faces local +Z: rotate her toward the same sea direction as the loungers.
+    { name: 'sasha', url: beachAssets.sasha.url, height: 1.67, along: 2.5, sea: 0.2, yaw: Math.atan2(outX, outZ), upright: true },
   ];
   for (const p of beach) {
     try {
       const gltf = await loader.loadAsync(p.url);
       if (p.patch) await patchSpecGloss(gltf);
-      const person = prepare(gltf, p.height);
+      const person = prepare(gltf, p.height, { upright: p.upright });
+      if (p.name) person.holder.name = p.name;
       const x = spot.x + tanX * p.along + outX * p.sea;
       const z = spot.z + tanZ * p.along + outZ * p.sea;
       const y = islandGroundAt(x, z);

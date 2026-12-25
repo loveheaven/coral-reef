@@ -1,0 +1,14 @@
+{
+  "source": "/data/share/AgentRag/coral-reef/model/sasha-v10-separate-face.glb",
+  "output": "/data/share/AgentRag/coral-reef/model/sasha-face-v13-reference-skin.glb",
+  "sourceSHA256": "c803e573757891a3cf2741e51440db7da780ef3bdd5dcb768bf142ac895ed780",
+  "outputSHA256": "00f1f9b5b926078a3d963871341d554767b9fb253324465719d5be89f0e176e0",
+  "changedBufferViews": [
+    10
+  ],
+  "onlyFaceBaseColorChanged": true,
+  "approvedTexturePixelsExact": true,
+  "geometryNormalsUVIndicesMaterialsUnchanged": true,
+  "bodyNormalRoughnessImagesByteIdentical": true,
+  "sourcePreserved": true
+}

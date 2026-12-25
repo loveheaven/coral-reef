@@ -66,6 +66,12 @@ compressed models; dev/build run `pnpm assets:beach` to generate hashed copies
 and `model/runtime/beach-report.json`. Upload those three hashed objects to R2
 before deploying. Keep their original unversioned R2 objects for old clients.
 
+Sasha stands beside the beach loungers facing the sea. `model/sasha.glb` is the
+approved v13 with a separate face-color material; `assets:beach` also stages
+its content-hashed runtime copy. Upload that object to R2 before deployment.
+The compact `model/sasha/` folder contains the editable face textures, color
+reference and replacement utility, not the discarded fitting experiments.
+
 Nathan uses a mobile-only 2K color atlas to avoid the 8K atlas's roughly 341 MiB
 GPU allocation (including mipmaps). Dev/build run `pnpm assets:nathan`
 (Python Pillow required) and write a hashed GLB plus `nathan-report.json`
