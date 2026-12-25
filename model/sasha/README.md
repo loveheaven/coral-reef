@@ -17,4 +17,4 @@ Keep edits at 2048×2048 without moving features or UV boundaries. The discarded
 
 Dev/build stages the exact source bytes under a content-hashed model/runtime/sasha-*.glb. Upload that object to Cloudflare R2 before deploying.
 
-Placement in src/world/glb-people.js: height 1.67m, tangent offset +2.5m and seaward offset +0.2m from beachLoungerSpot. Local +Z faces the sea using atan2(outX, outZ); feet are grounded with islandGroundAt.
+Placement in src/world/glb-people.js: height 1.64m, tangent offset +2.5m and seaward offset +0.2m from beachLoungerSpot. Local +Z faces the sea using atan2(outX, outZ); feet are grounded with islandGroundAt.
