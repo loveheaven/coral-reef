@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { FLAGS, QUALITY, pickQuality } from './core/config.js';
+import { createVisibility } from './core/visibility.js';
 import { createRenderer, pixelRatioFor } from './core/renderer.js';
 import { installWorldTaste } from './core/world-taste-hook.js';
 import { uniforms, waterFogNode, setCausticTexture } from './render/optics.js';
@@ -61,6 +62,7 @@ async function main() {
   scene.fogNode = waterFogNode;
   scene.backgroundNode = backgroundNode;
   const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3000);
+  const visibility = createVisibility();
 
   const caustics = createCaustics({ size: quality.causticSize });
   setCausticTexture(caustics.texture);
@@ -96,7 +98,8 @@ async function main() {
   scene.add(fishes.group);
   systems.push(fishes);
 
-  scene.add(createMarineSnow(quality.snow));
+  const snow = createMarineSnow(quality.snow);
+  scene.add(snow);
   const particles = createParticlePool();
   scene.add(particles.sprite);
   systems.push(particles);
@@ -292,8 +295,10 @@ async function main() {
       camera.position.lerpVectors(swimPosition, aerialPosition, k);
       camera.quaternion.copy(swimQuaternion).slerp(aerialQuaternion, k);
     }
+    visibility.update(camera, overviewMix);
+    snow.visible = camera.position.y < 0.05;
     senses.update(dt, world.time, camera, swimmer, turtle);
-    for (const s of systems) s.update(dt, world.time, camera);
+    for (const s of systems) s.update(dt, world.time, camera, visibility);
     breach.update(dt, world.time);
     audio.update(dt, world.time);
     lights.update(camera);

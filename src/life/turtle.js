@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { createTurtleModel } from './turtle-model.js';
 import { PATH, seabed, reefness } from '../world/layout.js';
 import { clamp, mix } from '../core/noise.js';
+import { VIEW_RANGE } from '../core/visibility.js';
 
 export const GREET = { position: new THREE.Vector3(0.98, -3.12, 6.15), heading: new THREE.Vector3(-0.6, -0.04, 0.8).normalize(), roll: -0.4 };
 
@@ -106,7 +107,13 @@ export function createTurtle({ portrait = false } = {}) {
       breathClock = 70;
       breathing = 0;
     },
-    update(dt, time, camera) {
+    update(dt, time, camera, view) {
+      const range = (view ? view.aboveWater : (camera && camera.position.y > -1.6)) ? VIEW_RANGE.turtleAbove : VIEW_RANGE.turtle;
+      const visible = view
+        ? view.visible(position, range, { radius: 2 })
+        : (!camera || position.distanceToSquared(camera.position) <= range * range);
+      root.visible = visible;
+      if (!visible) return;
       age += dt;
       if (!havePlayer) { lastPlayer.copy(camera.position); havePlayer = true; }
       if (dt > 0) playerVelocity.copy(camera.position).sub(lastPlayer).divideScalar(dt);

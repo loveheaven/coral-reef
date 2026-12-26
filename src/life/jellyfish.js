@@ -4,6 +4,7 @@
 // procedurally here (no audio, no particle-system dependency) and shaded with the
 // original hood/belly/tentacle formulas as TSL node materials.
 import * as THREE from 'three/webgpu';
+import { VIEW_RANGE } from '../core/visibility.js';
 import {
   float, vec2, vec3, color, uv, uniform, positionLocal, normalView,
   sin, cos, abs, max, mix, smoothstep, length,
@@ -461,14 +462,18 @@ export function createJellyfish() {
       x, y, z, scale, tilt,
       phaseOffset: i * 0.9 + 0.4,
       rate: 0.72 + (i % 3) * 0.06,
+      acc: 0,
+      wasVisible: true,
     };
     j.root.position.set(x, y - 40 * scale, z);
     group.add(root);
     return j;
   });
 
-  function update(dt, time) {
+  function update(dt, time, camera, view) {
     materials.time.value = time;
+    const cam = view?.camera ?? camera;
+    const overview = view ? view.overviewMix > 0.5 : false;
     for (const j of jellies) {
       const t0 = time * j.rate + j.phaseOffset;
       const phase = (1 - Math.cos(t0 * PI)) * 0.5;
@@ -483,6 +488,23 @@ export function createJellyfish() {
         time * 0.05 + j.phaseOffset * 0.6,
         Math.cos(time * 0.2 + j.phaseOffset) * 0.09,
       );
+
+      const visible = !overview && (view
+        ? view.visible(j.root.position, VIEW_RANGE.underwater, { radius: 4 })
+        : (!cam || j.root.position.distanceToSquared(cam.position) <= VIEW_RANGE.underwater ** 2));
+      j.root.visible = visible;
+      if (!visible) { j.acc = 0; j.wasVisible = false; continue; }
+
+      const near = !view || !view.camera || view.distanceSq(j.root.position) <= 40 * 40;
+      if (!j.wasVisible) {
+        j.wasVisible = true;
+        j.acc = 0;
+      } else if (!near) {
+        j.acc += dt;
+        if (j.acc < 0.1) continue;
+        j.acc = 0;
+      } else j.acc = 0;
+
       j.hood.update(time, phase);
       j.tail.update(time, phase);
       j.arms.update(time, phase, phaseAt);

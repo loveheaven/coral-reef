@@ -9,6 +9,7 @@ import { waveHeight } from '../world/waves.js';
 import { seabed, ISLAND } from '../world/layout.js';
 import { islandShore } from '../world/island.js';
 import { wakePos, wakeDir } from '../world/surface.js';
+import { VIEW_RANGE } from '../core/visibility.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -25,15 +26,17 @@ function makeManta(source, animations, { center, radius, speed, phase, bob, wing
   inner.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
 
   const mixer = new THREE.AnimationMixer(inner);
+  let action = null;
   if (animations?.length) {
-    const action = mixer.clipAction(animations[0]);
+    action = mixer.clipAction(animations[0]);
     action.timeScale = 0.7;
     action.play();
   }
   const pos = V(center.x, center.y, center.z);
   holder.position.copy(pos);
   return {
-    holder, mixer,
+    holder, mixer, action, wasVisible: true,
+    duration: action?.getClip().duration ?? 0,
     update(dt, time) {
       mixer.update(dt);
       const a = phase + time * speed;
@@ -202,16 +205,27 @@ export async function createGlbFauna() {
   return {
     group,
     yacht,
-    update(dt, time, camera) {
-      const above = !camera || camera.position.y > -1.6;
+    update(dt, time, camera, view) {
+      const cam = view?.camera ?? camera;
+      const above = view ? view.aboveWater : (!cam || cam.position.y > -1.6);
       for (const p of parts) {
         if (p === yacht) {
-          const visible = above && (!camera || p.holder.position.distanceToSquared(camera.position) <= 260 * 260);
+          const visible = above && (view ? view.visible(p.holder.position, VIEW_RANGE.boat, { radius: 6 }) : (!cam || p.holder.position.distanceToSquared(cam.position) <= VIEW_RANGE.boat ** 2));
           p.holder.visible = visible;
           if (visible) p.update(dt, time);
-        } else {
-          p.update(dt, time);
+          continue;
         }
+        const range = above ? VIEW_RANGE.mantaAbove : VIEW_RANGE.manta;
+        const visible = view
+          ? view.visible(p.holder.position, range, { radius: 6 })
+          : (!cam || p.holder.position.distanceToSquared(cam.position) <= range ** 2);
+        p.holder.visible = visible;
+        if (!visible) { p.wasVisible = false; continue; }
+        if (!p.wasVisible) {
+          p.wasVisible = true;
+          if (p.action) p.mixer.setTime((time * 0.7) % p.duration);
+          p.update(0, time);
+        } else p.update(dt, time);
       }
     },
   };

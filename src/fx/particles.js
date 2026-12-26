@@ -123,9 +123,11 @@ export function createParticlePool(max = 900) {
     bubbles: (at, count, opts) => burst(BUBBLE, at, count, opts),
     crumbs: (at, count, opts) => burst(CRUMB, at, count, { speed: [0.04, 0.22], size: [0.006, 0.016], life: [1.4, 2.8], spread: 0.08, ...opts }),
     spray: (at, count, opts) => burst(DROP, at, count, { speed: [0.5, 2.6], up: 1.4, size: [0.005, 0.017], life: [0.5, 1.1], spread: 0.4, ...opts }),
-    update(dt, time, camera) {
+    update(dt, time, camera, view) {
+      const cam = view?.position ?? camera?.position;
+      const above = view ? view.aboveWater : (cam ? cam.y > -1.6 : false);
       for (const vent of vents) {
-        if (vent.at.distanceToSquared(camera.position) > 24 * 24) continue;
+        if (above || !cam || vent.at.distanceToSquared(cam) > 24 * 24) continue;
         vent.wait -= dt;
         if (vent.wait <= 0) {
           vent.left = 1 + r() * 1.6;
@@ -137,6 +139,11 @@ export function createParticlePool(max = 900) {
         }
       }
       if (idle > 1) return;
+      if (above && camera?.position.y > 0.05) {
+        let drops = 0;
+        for (let i = 0; i < max; i++) if (live[i].life > 0 && live[i].kind === DROP) { drops = 1; break; }
+        if (!drops) return;
+      }
       let alive = 0;
       for (let i = 0; i < max; i++) {
         const q = live[i];
