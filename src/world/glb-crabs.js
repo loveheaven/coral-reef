@@ -1,6 +1,6 @@
 // Two GLB crabs on the beach next to the loungers (model/), both playing their clips.
 import * as THREE from 'three/webgpu';
-import { VIEW_RANGE } from '../core/visibility.js';
+import { VIEW_ANGULAR } from '../core/visibility.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { texture, uv } from 'three/tsl';
 import { beachLoungerSpot, islandGroundAt } from './island.js';
@@ -102,7 +102,7 @@ export async function createGlbCrabs() {
       const y = islandGroundAt(x, z);
       crab.holder.position.set(x, y, z);
       crab.holder.rotation.y = place.yaw;
-      crab.x = x; crab.y = y; crab.z = z;
+      crab.x = x; crab.y = y; crab.z = z; crab.size = place.width;
       if (crab.action) crab.action.timeScale = place.timeScale;
       group.add(crab.holder);
       parts.push(crab);
@@ -122,8 +122,8 @@ export async function createGlbCrabs() {
         const dx = cam ? p.x - cam.x : 0, dy = cam ? p.y - cam.y : 0, dz = cam ? p.z - cam.z : 0;
         const d2 = dx * dx + dy * dy + dz * dz;
         const visible = view
-          ? view.visible(p.holder.position, VIEW_RANGE.crab, { radius: 0.6 })
-          : (!cam || d2 <= VIEW_RANGE.crab ** 2);
+          ? view.visibleSize(p.holder.position, p.size, { radius: p.size })
+          : true;
         p.holder.visible = visible;
         if (!visible) { p.shown = false; continue; }
         if (!p.mixer) continue;
@@ -131,7 +131,7 @@ export async function createGlbCrabs() {
           p.shown = true;
           p.acc = 0;
           if (p.action) p.mixer.setTime(time % p.duration);
-        } else if (d2 <= 30 * 30) {
+        } else if (view ? view.apparent(p.holder.position, p.size) >= VIEW_ANGULAR.near : d2 <= 30 * 30) {
           p.mixer.update(dt);
         } else {
           p.acc = (p.acc ?? 0) + dt;

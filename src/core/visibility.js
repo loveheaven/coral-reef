@@ -1,16 +1,14 @@
 // Shared camera visibility ranges for small actors, boats, and underwater systems.
 import * as THREE from 'three/webgpu';
 
+export const VIEW_ANGULAR = Object.freeze({
+  // Hide when an object is smaller than this fraction of the viewport height.
+  surface: 0.004,
+  // Full-rate animation update while it projects larger than this fraction.
+  near: 0.02,
+});
+
 export const VIEW_RANGE = Object.freeze({
-  tiny: 55,
-  small: 75,
-  actor: 85,
-  seated: 150,
-  boat: 260,
-  egret: 85,
-  crab: 75,
-  walker: 85,
-  swimmer: 85,
   underwater: 95,
   underwaterAbove: 45,
   manta: 220,
@@ -67,6 +65,25 @@ export function createVisibility() {
     visible(point, range, { radius = 0, frustum: useFrustum = true } = {}) {
       if (!this.camera) return true;
       if (this.distanceSq(point) > range * range) return false;
+      return !useFrustum || this.inFrustum(point, radius);
+    },
+    /** Approximate projected size as a fraction of viewport height. */
+    apparent(point, size) {
+      if (!this.camera) return 1;
+      const d = Math.sqrt(this.distanceSq(point));
+      const half = Math.tan((this.camera.fov * Math.PI) / 360);
+      return size / (2 * Math.max(d, 0.01) * half);
+    },
+    /** Size-aware visibility: large objects stay visible farther than small ones. */
+    visibleSize(point, size, {
+      minFraction = VIEW_ANGULAR.surface,
+      maxRange = Infinity,
+      radius = Math.max(size * 0.5, 0.25),
+      frustum: useFrustum = true,
+    } = {}) {
+      if (!this.camera) return true;
+      if (maxRange !== Infinity && this.distanceSq(point) > maxRange * maxRange) return false;
+      if (this.apparent(point, size) < minFraction) return false;
       return !useFrustum || this.inFrustum(point, radius);
     },
   };

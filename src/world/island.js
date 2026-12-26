@@ -1,7 +1,7 @@
 // What you see when you surface: a low island with a white beach and a dark band of palms, water villas
 // on stilts along a jetty, a dhoni riding at anchor and terns overhead.
 import * as THREE from 'three/webgpu';
-import { VIEW_RANGE } from '../core/visibility.js';
+import { VIEW_ANGULAR } from '../core/visibility.js';
 import {
   Fn, vec2, vec3, color, attribute, uv, fract, positionWorld, positionLocal, mix, smoothstep, sin, cos, texture, uniform, float, abs,
 } from 'three/tsl';
@@ -863,12 +863,12 @@ export async function createIsland() {
       if (egret) {
         const d2 = camera.position.distanceToSquared(egret.center);
         const far = view
-          ? !view.visible(egret.center, VIEW_RANGE.egret, { radius: 1.5 })
-          : d2 > VIEW_RANGE.egret ** 2;
+          ? !view.visibleSize(egret.center, 1.3, { radius: 1.5 })
+          : d2 > 85 * 85;
         egret.group.visible = !far;
         if (far) {
           egretAcc = 0;
-        } else if (d2 <= 30 * 30) {
+        } else if (view ? view.apparent(egret.center, 1.3) >= VIEW_ANGULAR.near : d2 <= 30 * 30) {
           egret.update(t);
           egretAcc = 0;
         } else {

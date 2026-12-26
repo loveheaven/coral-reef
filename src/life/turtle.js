@@ -108,10 +108,10 @@ export function createTurtle({ portrait = false } = {}) {
       breathing = 0;
     },
     update(dt, time, camera, view) {
-      const range = (view ? view.aboveWater : (camera && camera.position.y > -1.6)) ? VIEW_RANGE.turtleAbove : VIEW_RANGE.turtle;
+      const above = view ? view.aboveWater : (camera && camera.position.y > -1.6);
       const visible = view
-        ? view.visible(position, range, { radius: 2 })
-        : (!camera || position.distanceToSquared(camera.position) <= range * range);
+        ? view.visibleSize(position, 1.2, { radius: 2, maxRange: above ? VIEW_RANGE.turtleAbove : Infinity })
+        : (!camera || true);
       root.visible = visible;
       if (!visible) return;
       age += dt;
