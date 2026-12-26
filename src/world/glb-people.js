@@ -1,6 +1,7 @@
 // The artist's GLB people: the two seated ones on the yacht's sunpad, the rest
 // standing/walking on the sand, and the Russian swimmer's offshore circuit.
 import * as THREE from 'three/webgpu';
+import { VIEW_RANGE } from '../core/visibility.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { beachLoungerSpot, islandGroundAt, islandShore } from './island.js';
@@ -100,9 +101,9 @@ export async function createGlbPeople(yacht) {
   const parts = [];
   const surfaceParts = [], surfaceHolders = [];
   const farScratch = new THREE.Vector3();
-  const addSurface = (person, holder, maxDist) => {
+  const addSurface = (person, holder, range) => {
     surfaceParts.push(person);
-    surfaceHolders.push({ holder, maxDist });
+    surfaceHolders.push({ holder, range });
   };
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const spot = beachLoungerSpot();
@@ -126,7 +127,7 @@ export async function createGlbPeople(yacht) {
         const wrap = yacht.attach(person.holder, p.x, p.y, p.z, p.ry);
         wrap.rotation.order = 'YXZ';
         parts.push(person);
-        addSurface(person, person.holder, 150);
+        addSurface(person, person.holder, VIEW_RANGE.seated);
       } catch (error) {
         console.warn('[glb] seated person failed', p.url, error);
       }
@@ -140,7 +141,7 @@ export async function createGlbPeople(yacht) {
     walker = prepare(gltf, 1.78);
     group.add(walker.holder);
     parts.push(walker);
-    addSurface(walker, walker.holder, 85);
+    addSurface(walker, walker.holder, VIEW_RANGE.walker);
   } catch (error) {
     console.warn('[glb] walker failed', error);
   }
@@ -165,7 +166,7 @@ export async function createGlbPeople(yacht) {
       person.holder.rotation.y = p.yaw;
       group.add(person.holder);
       parts.push(person);
-      addSurface(person, person.holder, 75);
+      addSurface(person, person.holder, VIEW_RANGE.small);
     } catch (error) {
       console.warn('[glb] beach person failed', p.url, error);
     }
@@ -216,18 +217,22 @@ export async function createGlbPeople(yacht) {
   let walkerShown = false, walkerAcc = 0, russianShown = false, russianAcc = 0;
   return {
     group,
-    update(dt, time, camera) {
-      const cam = camera?.position;
-      const above = !cam || cam.y > -1.6;
+    update(dt, time, camera, view) {
+      const cam = view?.camera?.position ?? camera?.position;
+      const above = view ? view.aboveWater : (!cam || cam.y > -1.6);
       if (above) {
         for (const record of surfaceHolders) {
           record.holder.getWorldPosition(farScratch);
-          record.holder.visible = !cam || farScratch.distanceToSquared(cam) <= record.maxDist ** 2;
+          record.holder.visible = view
+            ? view.visible(farScratch, record.range, { radius: 1.2 })
+            : (!cam || farScratch.distanceToSquared(cam) <= record.range ** 2);
         }
         if (walker) {
           updateWalker(time);
           const dist2 = cam ? walker.holder.position.distanceToSquared(cam) : 0;
-          const visible = !cam || dist2 <= 85 * 85;
+          const visible = view
+            ? view.visible(walker.holder.position, VIEW_RANGE.walker, { radius: 1.2 })
+            : (!cam || dist2 <= VIEW_RANGE.walker ** 2);
           walker.holder.visible = visible;
           if (visible) {
             if (!walkerShown) {
@@ -252,7 +257,9 @@ export async function createGlbPeople(yacht) {
       if (russian) {
         swimRoute.sample(time, swimPosition, swimTangent);
         const dist2 = cam ? swimPosition.distanceToSquared(cam) : 0;
-        const visible = !cam || dist2 <= 85 * 85;
+        const visible = view
+          ? view.visible(swimPosition, VIEW_RANGE.swimmer, { radius: 1.5 })
+          : (!cam || dist2 <= VIEW_RANGE.swimmer ** 2);
         russian.holder.visible = visible;
         if (visible) {
           if (!russianShown) {

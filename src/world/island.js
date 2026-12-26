@@ -1,6 +1,7 @@
 // What you see when you surface: a low island with a white beach and a dark band of palms, water villas
 // on stilts along a jetty, a dhoni riding at anchor and terns overhead.
 import * as THREE from 'three/webgpu';
+import { VIEW_RANGE } from '../core/visibility.js';
 import {
   Fn, vec2, vec3, color, attribute, uv, fract, positionWorld, positionLocal, mix, smoothstep, sin, cos, texture, uniform, float, abs,
 } from 'three/tsl';
@@ -845,10 +846,10 @@ export async function createIsland() {
   return {
     group,
     boat,
-    update(dt, time, camera) {
+    update(dt, time, camera, view) {
       const t = time;
       swashTime.value = t;
-      group.visible = camera.position.y > -1.6;
+      group.visible = view ? view.aboveWater : camera.position.y > -1.6;
       if (!group.visible) return;
       const x = mooring.x + Math.sin(t * 0.05) * 0.8, z = mooring.z + Math.cos(t * 0.043) * 0.8;
       const h = waveHeight(x, z, t);
@@ -861,7 +862,9 @@ export async function createIsland() {
       birds.update(t);
       if (egret) {
         const d2 = camera.position.distanceToSquared(egret.center);
-        const far = d2 > 85 * 85;
+        const far = view
+          ? !view.visible(egret.center, VIEW_RANGE.egret, { radius: 1.5 })
+          : d2 > VIEW_RANGE.egret ** 2;
         egret.group.visible = !far;
         if (far) {
           egretAcc = 0;
