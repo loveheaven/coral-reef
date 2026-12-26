@@ -74,6 +74,7 @@ function makeYacht(source, { islandX, islandZ, radius, speed, angle0, length }) 
       m.side = THREE.FrontSide;
       if (m.transparent) m.depthWrite = false;
     }
+    o.frustumCulled = true;
   });
   // Draft: keel sits 0.35m under the waterline, leaving the stern and swim
   // platform clear of the water (it used to sink with a 0.8m draft).
@@ -205,8 +206,9 @@ export async function createGlbFauna() {
       const above = !camera || camera.position.y > -1.6;
       for (const p of parts) {
         if (p === yacht) {
-          p.holder.visible = above;
-          if (above) p.update(dt, time);
+          const visible = above && (!camera || p.holder.position.distanceToSquared(camera.position) <= 260 * 260);
+          p.holder.visible = visible;
+          if (visible) p.update(dt, time);
         } else {
           p.update(dt, time);
         }

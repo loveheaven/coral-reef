@@ -641,6 +641,7 @@ async function beachEgret() {
   const scale = 1.3 / (top - bottom);
   for (const part of model.parts) {
     part.geo.scale(scale, scale, scale);
+    part.geo.computeBoundingSphere();
     part.pivot.multiplyScalar(scale);
   }
   model.foot *= scale;
@@ -722,7 +723,7 @@ async function beachEgret() {
     const list = [];
     for (let i = 0; i < (part.copies ?? 1); i++) {
       const mesh = new THREE.Mesh(part.geo, part.mat);
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = true;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
@@ -818,7 +819,7 @@ async function beachEgret() {
   }
 
   update(0);
-  return { group, update };
+  return { group, update, center: V(cx, islandGroundAt(cx, cz), cz) };
 }
 
 export async function createIsland() {
@@ -858,7 +859,11 @@ export async function createIsland() {
         (waveHeight(x + 2, z, t) - waveHeight(x - 2, z, t)) * 0.22,
       );
       birds.update(t);
-      egret?.update(t);
+      if (egret) {
+        const far = camera.position.distanceToSquared(egret.center) > 85 * 85;
+        egret.group.visible = !far;
+        if (!far) egret.update(t);
+      }
     },
   };
 }

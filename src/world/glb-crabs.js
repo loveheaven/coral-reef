@@ -100,6 +100,7 @@ export async function createGlbCrabs() {
       const y = islandGroundAt(x, z);
       crab.holder.position.set(x, y, z);
       crab.holder.rotation.y = place.yaw;
+      crab.x = x; crab.y = y; crab.z = z;
       if (crab.mixer && gltf.animations?.length) crab.mixer.clipAction(gltf.animations[0]).timeScale = place.timeScale;
       group.add(crab.holder);
       parts.push(crab);
@@ -112,9 +113,15 @@ export async function createGlbCrabs() {
     group,
     update(dt, time, camera) {
       const above = !camera || camera.position.y > -1.6;
-      group.visible = above;
-      if (!above) return;
-      for (const p of parts) p.mixer.update(dt);
+      if (!above) { group.visible = false; return; }
+      group.visible = true;
+      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+      for (const p of parts) {
+        const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
+        const visible = dx * dx + dy * dy + dz * dz <= 75 * 75;
+        p.holder.visible = visible;
+        if (visible) p.mixer.update(dt);
+      }
     },
   };
 }
