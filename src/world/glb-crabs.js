@@ -42,14 +42,15 @@ function prepareCrab(gltf, width) {
   const holder = new THREE.Group();
   holder.scale.setScalar(s);
   holder.add(scene);
-  const mixer = new THREE.AnimationMixer(scene);
+  let mixer = null, action = null;
   if (gltf.animations?.length) {
-    const action = mixer.clipAction(gltf.animations[0]);
+    mixer = new THREE.AnimationMixer(scene);
+    action = mixer.clipAction(gltf.animations[0]);
     action.timeScale = 1;
     action.play();
   }
   scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
-  return { holder, mixer };
+  return { holder, mixer, action, duration: action?.getClip().duration ?? 0 };
 }
 
 export async function createGlbCrabs() {
@@ -101,7 +102,7 @@ export async function createGlbCrabs() {
       crab.holder.position.set(x, y, z);
       crab.holder.rotation.y = place.yaw;
       crab.x = x; crab.y = y; crab.z = z;
-      if (crab.mixer && gltf.animations?.length) crab.mixer.clipAction(gltf.animations[0]).timeScale = place.timeScale;
+      if (crab.action) crab.action.timeScale = place.timeScale;
       group.add(crab.holder);
       parts.push(crab);
     } catch (error) {
@@ -115,12 +116,24 @@ export async function createGlbCrabs() {
       const above = !camera || camera.position.y > -1.6;
       if (!above) { group.visible = false; return; }
       group.visible = true;
-      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+      const cam = camera?.position;
       for (const p of parts) {
-        const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
-        const visible = dx * dx + dy * dy + dz * dz <= 75 * 75;
+        const dx = cam ? p.x - cam.x : 0, dy = cam ? p.y - cam.y : 0, dz = cam ? p.z - cam.z : 0;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const visible = !cam || d2 <= 75 * 75;
         p.holder.visible = visible;
-        if (visible) p.mixer.update(dt);
+        if (!visible) { p.shown = false; continue; }
+        if (!p.mixer) continue;
+        if (!p.shown) {
+          p.shown = true;
+          p.acc = 0;
+          if (p.action) p.mixer.setTime(time % p.duration);
+        } else if (d2 <= 30 * 30) {
+          p.mixer.update(dt);
+        } else {
+          p.acc = (p.acc ?? 0) + dt;
+          if (p.acc >= 1 / 12) { p.mixer.update(p.acc); p.acc = 0; }
+        }
       }
     },
   };

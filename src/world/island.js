@@ -833,7 +833,7 @@ export async function createIsland() {
   group.add(boat);
   const birds = terns();
   group.add(birds.group);
-  let egret = null;
+  let egret = null, egretAcc = 0;
   try {
     egret = await beachEgret();
     group.add(egret.group);
@@ -860,9 +860,18 @@ export async function createIsland() {
       );
       birds.update(t);
       if (egret) {
-        const far = camera.position.distanceToSquared(egret.center) > 85 * 85;
+        const d2 = camera.position.distanceToSquared(egret.center);
+        const far = d2 > 85 * 85;
         egret.group.visible = !far;
-        if (!far) egret.update(t);
+        if (far) {
+          egretAcc = 0;
+        } else if (d2 <= 30 * 30) {
+          egret.update(t);
+          egretAcc = 0;
+        } else {
+          egretAcc += dt;
+          if (egretAcc >= 0.1) { egret.update(t); egretAcc = 0; }
+        }
       }
     },
   };

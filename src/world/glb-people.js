@@ -83,9 +83,9 @@ function prepare(gltf, height, { patch = false, rotate = false, flip = false, up
     }
   });
 
-  const mixer = new THREE.AnimationMixer(scene);
-  let action = null;
+  let mixer = null, action = null;
   if (gltf.animations?.length) {
+    mixer = new THREE.AnimationMixer(scene);
     const clip = animation ? THREE.AnimationClip.findByName(gltf.animations, animation) : gltf.animations[0];
     if (!clip) throw new Error('Missing animation: ' + animation);
     action = mixer.clipAction(clip);
@@ -213,35 +213,65 @@ export async function createGlbPeople(yacht) {
   const WALK_SPEED = 1.05;
   const WALK_START = 2.2;
   let walkRadius = 50;
+  let walkerShown = false, walkerAcc = 0, russianShown = false, russianAcc = 0;
   return {
     group,
     update(dt, time, camera) {
-      const above = !camera || camera.position.y > -1.6;
+      const cam = camera?.position;
+      const above = !cam || cam.y > -1.6;
       if (above) {
         for (const record of surfaceHolders) {
           record.holder.getWorldPosition(farScratch);
-          record.holder.visible = farScratch.distanceToSquared(camera.position) <= record.maxDist ** 2;
+          record.holder.visible = !cam || farScratch.distanceToSquared(cam) <= record.maxDist ** 2;
         }
-        // Walker moves by absolute time; evaluate it before its visibility test.
         if (walker) {
           updateWalker(time);
-          const dist2 = walker.holder.position.distanceToSquared(camera.position);
-          walker.holder.visible = dist2 <= 85 * 85;
+          const dist2 = cam ? walker.holder.position.distanceToSquared(cam) : 0;
+          const visible = !cam || dist2 <= 85 * 85;
+          walker.holder.visible = visible;
+          if (visible) {
+            if (!walkerShown) {
+              walkerShown = true;
+              walkerAcc = 0;
+              if (walker.action) walker.mixer.setTime(time % walker.action.getClip().duration);
+            } else if (dist2 <= 45 * 45) {
+              walker.mixer.update(dt);
+            } else {
+              walkerAcc += dt;
+              if (walkerAcc >= 1 / 12) { walker.mixer.update(walkerAcc); walkerAcc = 0; }
+            }
+          } else walkerShown = false;
         }
         for (const p of surfaceParts) {
-          if (p.holder.visible) p.mixer.update(dt);
+          if (p.action && p.holder.visible && p.holder !== walker?.holder) p.mixer.update(dt);
         }
       } else {
         for (const { holder } of surfaceHolders) holder.visible = false;
+        walkerShown = false;
       }
       if (russian) {
         swimRoute.sample(time, swimPosition, swimTangent);
-        const visible = !camera || swimPosition.distanceToSquared(camera.position) <= 85 * 85;
+        const dist2 = cam ? swimPosition.distanceToSquared(cam) : 0;
+        const visible = !cam || dist2 <= 85 * 85;
         russian.holder.visible = visible;
         if (visible) {
-          russian.mixer.update(dt);
-          updateSwimmer(time);
-        }
+          if (!russianShown) {
+            russianShown = true;
+            russianAcc = 0;
+            if (russian.action) russian.mixer.setTime(time % russian.action.getClip().duration);
+            updateSwimmer(time);
+          } else if (dist2 <= 45 * 45) {
+            russian.mixer.update(dt);
+            updateSwimmer(time);
+          } else {
+            russianAcc += dt;
+            if (russianAcc >= 1 / 12) {
+              russian.mixer.update(russianAcc);
+              updateSwimmer(time);
+              russianAcc = 0;
+            }
+          }
+        } else russianShown = false;
       }
     },
   };
