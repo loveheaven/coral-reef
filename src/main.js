@@ -232,14 +232,24 @@ async function main() {
   // Touch pinch moves the camera in the water (swimmer.dolly) and the orbit radius in the overview.
   // Wheel and trackpad scrolling still zoom the overview alone.
   let swimZoom = 1;
-  const resize = () => {
-    renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight, quality.maxPixels));
+  // Dynamic resolution: drop render scale after sustained slow frames.
+  let renderScale = 1;
+  let appliedScale = -1;
+  const applyScale = () => {
+    const scale = renderScale;
+    if (Math.abs(scale - appliedScale) < 0.001) return;
+    appliedScale = scale;
+    renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight, quality.maxPixels) * scale);
     renderer.setSize(innerWidth, innerHeight);
+  };
+  const resize = () => {
     camera.aspect = innerWidth / innerHeight;
     // keep the reef wide on a phone held upright
     baseFov = camera.aspect < 1 ? 76 : 62;
     camera.fov = baseFov;
     camera.updateProjectionMatrix();
+    appliedScale = -1;
+    applyScale();
   };
   addEventListener('resize', resize);
   // some phones report the old size on the turn itself; measure again once it has settled
@@ -321,10 +331,24 @@ async function main() {
 
   let causticStamp = -Infinity;
   let last = performance.now();
+  let slowFrames = 0, frameWarmup = 0;
+  const MIN_RENDER_SCALE = 0.55;
   renderer.setAnimationLoop((now) => {
-    const rawDt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    const frameDt = Math.max(0, (now - last) / 1000);
+    const rawDt = Math.min(0.05, frameDt);
     last = now;
     if (!world.frozen) tick(rawDt * world.timeScale, rawDt);
+    if (!document.hidden && !world.frozen && frameDt > 0 && frameDt < 0.5) {
+      if (++frameWarmup > 60) {
+        if (frameDt > 0.03) slowFrames++;
+        else slowFrames = Math.max(0, slowFrames - 2);
+        if (slowFrames >= 30 && renderScale > MIN_RENDER_SCALE) {
+          renderScale = Math.max(MIN_RENDER_SCALE, renderScale * 0.85);
+          slowFrames = 0;
+          applyScale();
+        }
+      }
+    }
   });
 
   let framesShown = 0;
@@ -352,6 +376,7 @@ async function main() {
       if (world.frozen) tick(0);
     },
     stats: () => ({ drawCalls: renderer.info.render.drawCalls, triangles: renderer.info.render.triangles }),
+    resolution: () => ({ renderScale, pixelRatio: renderer.getPixelRatio() }),
   };
 
   await ready;
