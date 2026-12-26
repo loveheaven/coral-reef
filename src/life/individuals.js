@@ -8,6 +8,7 @@
 // the bolder species come over for a look. Everything flinches at a splash, gives the turtle room and
 // keeps off its neighbours and the coral.
 import * as THREE from 'three/webgpu';
+import { VIEW_RANGE } from '../core/visibility.js';
 import { Fn, uniform, positionGeometry, float, vec3 } from 'three/tsl';
 import { fishGeometry, SHAPES } from './fish-geometry.js';
 import { fishMaterial, swimPose, finKind } from './fish-material.js';
@@ -559,12 +560,16 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
       // From the aerial overview the whole reef is far away: widen the cull
       // range so fish stay visible instead of popping off, and always keep
       // the sharks (the reef one and the shallow blacktips by the island).
+      const high = view ? view.overviewMix > 0.5 : camera.position.y > 12;
+      const above = view ? view.aboveWater : camera.position.y > -1.6;
+      const range = high ? VIEW_RANGE.fishOverview : above ? VIEW_RANGE.fishAbove : VIEW_RANGE.fish;
       for (const f of fishes) {
+        const keep = f.species === 'shark';
         const far = view
-          ? !view.visibleSize(f.mesh.position, f.size, { radius: f.size })
-          : f.mesh.position.distanceToSquared(camera.position) > 45 * 45;
-        f.mesh.visible = !far;
-        if (far) continue;
+          ? !view.visible(f.mesh.position, range, { radius: f.size * 2 })
+          : f.mesh.position.distanceToSquared(camera.position) > range * range;
+        f.mesh.visible = !far || keep;
+        if (far && !keep) continue;
         if (!react(f, dt, ctx)) f.think(f, dt, ctx);
         // helpers above write into shared scratch vectors, so nothing may hold on to one across fish
       }
