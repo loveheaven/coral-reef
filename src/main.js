@@ -102,7 +102,7 @@ async function main() {
   systems.push(particles);
   fishes.onBite((at) => { particles.crumbs(at, 16); schools.feed(at); });
 
-  const island = createIsland();
+  const island = await createIsland();
   scene.add(island.group);
   systems.push(island);
 

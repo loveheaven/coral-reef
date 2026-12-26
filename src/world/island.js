@@ -4,7 +4,11 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, vec2, vec3, color, attribute, uv, fract, positionWorld, positionLocal, mix, smoothstep, sin, cos, texture, uniform, float, abs,
 } from 'three/tsl';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Mesher } from './mesher.js';
+import { insectLibrary as animalLibrary } from '../vendor/animajs/catalog.js';
+import { makeBird } from '../vendor/animajs/birds.js';
+import { makeSurface } from '../vendor/animajs/frame.js';
 import { rng, fbm2, fbm3, smooth } from '../core/noise.js';
 import { uniforms } from '../render/optics.js';
 import { detailTexture } from '../render/surface-detail.js';
@@ -616,108 +620,102 @@ function beachLounger() {
   return group;
 }
 
-/** A red-crowned crane strolling a small loop on the sand behind the beach loungers. */
-function beachCrane() {
+/** Common crane (animaJS crane GLB + its wade/walk motion) strolling the sand behind the loungers. */
+async function beachCrane() {
   const group = new THREE.Group();
   group.name = 'crane';
+  const gltf = await new GLTFLoader().loadAsync('/model/crane.glb');
+  const library = animalLibrary(gltf);
+  const model = library.get('crane');
+  if (!model) throw new Error('Missing crane model');
 
-  const mat = (hex, rough = 0.85) => {
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: rough });
-    m.colorNode = color(hex);
-    return m;
-  };
-  const white = mat('#f1f1ec', 0.9);
-  const black = mat('#1b1b1b', 0.85);
-  const red = mat('#c4241f', 0.7);
-  const beakMat = mat('#3b3a34', 0.6);
-  const eyeMat = mat('#0d0d0d', 0.4);
-  const sphere = new THREE.SphereGeometry(1, 16, 12);
-  const cyl = (r1, r2, h) => new THREE.CylinderGeometry(r1, r2, h, 10);
-
-  const add = (geo, material, parent, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-    const mesh = new THREE.Mesh(geo, material);
-    mesh.position.set(x, y, z);
-    mesh.rotation.set(rx, ry, rz);
-    mesh.scale.set(sx, sy, sz);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    parent.add(mesh);
-    return mesh;
-  };
-
-  // body and the black folded wing tips / tail
-  add(sphere, white, group, 0, 0.82, 0, 0, 0, 0, 0.31, 0.19, 0.2);
-  add(sphere, black, group, -0.26, 0.8, 0, 0, 0, 0.35, 0.16, 0.08, 0.11);
-  for (const z of [-0.16, 0.16]) add(sphere, black, group, -0.17, 0.82, z, 0, 0, 0.3, 0.2, 0.07, 0.05);
-
-  // neck, head and beak on a pivot at the neck base so the head can bob
-  const neckBaseX = 0.16, neckBaseY = 0.92;
-  const head = new THREE.Group();
-  head.position.set(neckBaseX, neckBaseY, 0);
-  group.add(head);
-  const neckCurve = new THREE.CatmullRomCurve3([
-    V(0, 0, 0), V(0.09, 0.18, 0), V(0.07, 0.36, 0), V(0.11, 0.49, 0),
-  ]);
-  add(new THREE.TubeGeometry(neckCurve, 12, 0.05, 8, false), white, head, 0, 0, 0);
-  add(sphere, black, head, 0.1, 0.12, 0, 0, 0, 0.3, 0.035, 0.09, 0.035);
-  add(sphere, white, head, 0.13, 0.53, 0, 0, 0, 0, 0.065, 0.06, 0.06);
-  add(sphere, red, head, 0.125, 0.57, 0, 0, 0, 0, 0.035, 0.025, 0.035);
-  for (const z of [-0.045, 0.045]) add(sphere, eyeMat, head, 0.17, 0.54, z, 0, 0, 0, 0.012, 0.012, 0.012);
-  add(new THREE.ConeGeometry(0.018, 0.17, 8), beakMat, head, 0.26, 0.52, 0, 0, 0, -Math.PI / 2);
-
-  // long legs, pivoting at the hip and at the knee
-  const legs = [];
-  for (const z of [-0.085, 0.085]) {
-    const hip = new THREE.Group();
-    hip.position.set(0.02, 0.7, z);
-    group.add(hip);
-    add(cyl(0.018, 0.02, 0.36), black, hip, 0, -0.18, 0);
-    const knee = new THREE.Group();
-    knee.position.set(0, -0.36, 0);
-    hip.add(knee);
-    add(cyl(0.014, 0.016, 0.33), black, knee, 0, -0.165, 0);
-    const foot = new THREE.Group();
-    foot.position.set(0, -0.33, 0);
-    knee.add(foot);
-    for (const ang of [0, 0.55, -0.55]) {
-      const toe = add(new THREE.BoxGeometry(0.11, 0.012, 0.014), black, foot, 0.04, 0, 0, 0, ang, 0);
-      toe.castShadow = true;
-    }
-    legs.push({ hip, knee });
-  }
-
-  // walk loop: an ellipse on the sand behind the loungers
-  const A = 4.5, B = 1.8, CENTRE_IN = 6.0, OMEGA = 0.16, STEP = 6.2;
+  // Same ellipse as the old red-crowned crane, walked at the stride speed of
+  // the animaJS wading gait so the planted toes do not slide.
+  const A = 4.5, B = 1.8, CENTRE_IN = 6.0;
   const { x: sx, z: sz, a: shoreA } = beachLoungerSpot();
   const outX = Math.cos(shoreA), outZ = Math.sin(shoreA);
   const tanX = -Math.sin(shoreA), tanZ = Math.cos(shoreA);
   const cx = sx - outX * (CENTRE_IN - 2.4);
   const cz = sz - outZ * (CENTRE_IN - 2.4);
 
-  return {
-    group,
-    update(t) {
-      const th = t * OMEGA + 0.6;
-      const x = cx + tanX * Math.cos(th) * A + outX * Math.sin(th) * B;
-      const z = cz + tanZ * Math.cos(th) * A + outZ * Math.sin(th) * B;
-      const dirX = -tanX * Math.sin(th) * A + outX * Math.cos(th) * B;
-      const dirZ = -tanZ * Math.sin(th) * A + outZ * Math.cos(th) * B;
-      const y = islandGroundAt(x, z);
-      const ph = t * STEP;
-      group.position.set(x, y - 0.01, z);
-      group.rotation.order = 'YXZ';
-      group.rotation.set(Math.sin(ph * 0.5) * 0.025, Math.atan2(-dirZ, dirX), Math.sin(ph * 0.5 + 0.6) * 0.03);
-      head.rotation.z = Math.sin(ph * 1.05) * 0.06;
-      head.rotation.y = Math.sin(t * 0.7) * 0.12;
-      legs[0].hip.rotation.z = 0.42 * Math.sin(ph);
-      legs[1].hip.rotation.z = -0.42 * Math.sin(ph);
-      legs[0].knee.rotation.z = -0.55 * Math.max(0, Math.sin(ph - 1.2));
-      legs[1].knee.rotation.z = -0.55 * Math.max(0, Math.sin(ph + Math.PI - 1.2));
-    },
+  const N = 256;
+  const xs = new Float32Array(N + 1), zs = new Float32Array(N + 1), cum = new Float32Array(N + 1);
+  const pointAt = (i => {
+    const th = (i / N) * Math.PI * 2;
+    return [cx + tanX * Math.cos(th) * A + outX * Math.sin(th) * B,
+      cz + tanZ * Math.cos(th) * A + outZ * Math.sin(th) * B];
+  });
+  for (let i = 0; i < N; i++) {
+    [xs[i], zs[i]] = pointAt(i);
+    if (i > 0) cum[i] = cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+  }
+  xs[N] = xs[0]; zs[N] = zs[0];
+  const perimeter = cum[N - 1] + Math.hypot(xs[N] - xs[N - 1], zs[N] - zs[N - 1]);
+  cum[N] = perimeter;
+
+  const length = model.anchors.feet[1] - model.foot;
+  const stride = length * 0.923;
+  const rate = Math.round((Math.PI * 2 * 0.39) / stride) * 0.7 / (Math.PI * 2);
+  const speed = stride * rate;
+
+  const path = (seconds, out) => {
+    const d = ((speed * seconds) % perimeter + perimeter) % perimeter;
+    let lo = 0, hi = N;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= d) lo = mid; else hi = mid;
+    }
+    const span = cum[lo + 1] - cum[lo] || 1;
+    const k = (d - cum[lo]) / span;
+    out.set(xs[lo] + (xs[lo + 1] - xs[lo]) * k, zs[lo] + (zs[lo + 1] - zs[lo]) * k);
+    return out;
   };
+
+  // makeSurface uses world x/z when origin is zero and forward is +X.
+  const ground = makeSurface({ height: (x, z) => islandGroundAt(x, z) });
+  const walk = makeBird({
+    model, ground, water: ground, bed: ground, activity: 'wade', path, phase: 0,
+  });
+
+  const meshes = new Map();
+  for (const part of model.parts) {
+    const list = [];
+    for (let i = 0; i < (part.copies ?? 1); i++) {
+      const mesh = new THREE.Mesh(part.geo, part.mat);
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      list.push(mesh);
+    }
+    meshes.set(part.part, list);
+  }
+
+  const basis = new THREE.Matrix4(), local = new THREE.Matrix4(), result = new THREE.Matrix4();
+  function update(t) {
+    const pose = walk({ seconds: t });
+    if (!pose) return;
+    basis.makeBasis(pose.forward, pose.up, pose.across);
+    basis.setPosition(pose.position);
+    for (const [name, list] of meshes) {
+      const tr = pose.transforms[name];
+      const arr = tr == null ? null : (Array.isArray(tr) ? tr : [tr]);
+      for (let i = 0; i < list.length; i++) {
+        const mesh = list[i];
+        if (!arr || i >= arr.length) { mesh.visible = false; continue; }
+        mesh.visible = true;
+        local.fromArray(arr[i].elements);
+        result.multiplyMatrices(basis, local);
+        result.decompose(mesh.position, mesh.quaternion, mesh.scale);
+      }
+    }
+  }
+
+  update(0);
+  return { group, update };
 }
 
-export function createIsland() {
+export async function createIsland() {
   const group = new THREE.Group();
   group.name = 'island';
   group.add(islandGround(), vegetation(), villas(), beachLounger());
@@ -728,8 +726,13 @@ export function createIsland() {
   group.add(boat);
   const birds = terns();
   group.add(birds.group);
-  const crane = beachCrane();
-  group.add(crane.group);
+  let crane = null;
+  try {
+    crane = await beachCrane();
+    group.add(crane.group);
+  } catch (error) {
+    console.warn('[glb] crane load failed', error);
+  }
   group.traverse((o) => { o.matrixAutoUpdate = true; });
 
   return {
@@ -749,7 +752,7 @@ export function createIsland() {
         (waveHeight(x + 2, z, t) - waveHeight(x - 2, z, t)) * 0.22,
       );
       birds.update(t);
-      crane.update(t);
+      crane?.update(t);
     },
   };
 }

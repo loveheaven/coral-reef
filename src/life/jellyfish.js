@@ -439,10 +439,15 @@ export function createJellyfish() {
   group.name = 'jellyfish';
   const materials = buildMaterials();
   const spots = [
-    [-22.0, -3.4, -32.0, 1.1], [-16.5, -3.9, -36.0, 0.85], [-25.5, -3.2, -26.0, 1.2],
-    [-13.5, -3.6, -29.5, 0.95], [-20.0, -4.0, -23.0, 1.25], [-27.0, -3.7, -19.5, 0.9],
+    // [x, y, z, size, upward tilt]. Max remains the previous 1.25 * 0.016 scale.
+    [-22.0, -3.4, -32.0, 1.15, 0],
+    [-16.5, -3.9, -36.0, 0.45, 0],
+    [-25.5, -3.2, -26.0, 0.95, 0],
+    [-13.5, -3.6, -29.5, 0.60, 0],
+    [-20.0, -4.0, -23.0, 1.25, Math.PI / 4],
+    [-27.0, -3.7, -19.5, 0.50, 0],
   ];
-  const jellies = spots.map(([x, y, z, s], i) => {
+  const jellies = spots.map(([x, y, z, s, tilt], i) => {
     const scale = 0.016 * s;
     const root = new THREE.Group();
     const hood = buildHood(materials);
@@ -453,7 +458,7 @@ export function createJellyfish() {
     root.scale.setScalar(scale);
     const j = {
       root, hood, tail, arms, tentacles,
-      x, y, z, scale,
+      x, y, z, scale, tilt,
       phaseOffset: i * 0.9 + 0.4,
       rate: 0.72 + (i % 3) * 0.06,
     };
@@ -474,7 +479,7 @@ export function createJellyfish() {
         j.z + Math.cos(time * 0.09 + j.phaseOffset) * 0.7,
       );
       j.root.rotation.set(
-        Math.sin(time * 0.24 + j.phaseOffset) * 0.09,
+        j.tilt + Math.sin(time * 0.24 + j.phaseOffset) * 0.09,
         time * 0.05 + j.phaseOffset * 0.6,
         Math.cos(time * 0.2 + j.phaseOffset) * 0.09,
       );
