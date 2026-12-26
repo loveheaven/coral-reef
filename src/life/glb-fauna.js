@@ -210,7 +210,9 @@ export async function createGlbFauna() {
       const above = view ? view.aboveWater : (!cam || cam.position.y > -1.6);
       for (const p of parts) {
         if (p === yacht) {
-          const visible = above && (view ? view.visible(p.holder.position, VIEW_RANGE.boat, { radius: 6 }) : (!cam || p.holder.position.distanceToSquared(cam.position) <= VIEW_RANGE.boat ** 2));
+          const visible = above && ((view && view.aerial) || (view
+            ? view.visible(p.holder.position, VIEW_RANGE.boat, { radius: 6 })
+            : (!cam || p.holder.position.distanceToSquared(cam.position) <= VIEW_RANGE.boat ** 2)));
           p.holder.visible = visible;
           if (visible) p.update(dt, time);
           continue;
