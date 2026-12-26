@@ -197,11 +197,20 @@ export async function createGlbFauna() {
     console.warn('[glb] yacht load failed', error);
   }
 
+  const yacht = parts.find((p) => p.attach) ?? null;
   return {
     group,
-    yacht: parts.find((p) => p.attach) ?? null,
-    update(dt, time) {
-      for (const p of parts) p.update(dt, time);
+    yacht,
+    update(dt, time, camera) {
+      const above = !camera || camera.position.y > -1.6;
+      for (const p of parts) {
+        if (p === yacht) {
+          p.holder.visible = above;
+          if (above) p.update(dt, time);
+        } else {
+          p.update(dt, time);
+        }
+      }
     },
   };
 }

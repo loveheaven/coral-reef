@@ -110,7 +110,10 @@ export async function createGlbCrabs() {
 
   return {
     group,
-    update(dt) {
+    update(dt, time, camera) {
+      const above = !camera || camera.position.y > -1.6;
+      group.visible = above;
+      if (!above) return;
       for (const p of parts) p.mixer.update(dt);
     },
   };

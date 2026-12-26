@@ -97,6 +97,7 @@ export async function createGlbPeople(yacht) {
   const group = new THREE.Group();
   group.name = 'glb-people';
   const parts = [];
+  const surfaceParts = [], surfaceHolders = [];
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const spot = beachLoungerSpot();
   const outX = Math.cos(spot.a), outZ = Math.sin(spot.a);
@@ -119,6 +120,8 @@ export async function createGlbPeople(yacht) {
         const wrap = yacht.attach(person.holder, p.x, p.y, p.z, p.ry);
         wrap.rotation.order = 'YXZ';
         parts.push(person);
+        surfaceParts.push(person);
+        surfaceHolders.push(person.holder);
       } catch (error) {
         console.warn('[glb] seated person failed', p.url, error);
       }
@@ -132,6 +135,8 @@ export async function createGlbPeople(yacht) {
     walker = prepare(gltf, 1.78);
     group.add(walker.holder);
     parts.push(walker);
+    surfaceParts.push(walker);
+    surfaceHolders.push(walker.holder);
   } catch (error) {
     console.warn('[glb] walker failed', error);
   }
@@ -156,6 +161,8 @@ export async function createGlbPeople(yacht) {
       person.holder.rotation.y = p.yaw;
       group.add(person.holder);
       parts.push(person);
+      surfaceParts.push(person);
+      surfaceHolders.push(person.holder);
     } catch (error) {
       console.warn('[glb] beach person failed', p.url, error);
     }
@@ -205,10 +212,21 @@ export async function createGlbPeople(yacht) {
   let walkRadius = 50;
   return {
     group,
-    update(dt, time) {
-      for (const p of parts) p.mixer.update(dt);
-      updateSwimmer(time);
-      if (!walker) return;
+    update(dt, time, camera) {
+      const above = !camera || camera.position.y > -1.6;
+      for (const holder of surfaceHolders) holder.visible = above;
+      if (above) {
+        for (const p of surfaceParts) p.mixer.update(dt);
+        if (walker) updateWalker(time);
+      }
+      if (russian) {
+        russian.mixer.update(dt);
+        updateSwimmer(time);
+      }
+    },
+  };
+
+  function updateWalker(time) {
       // keep a steady walking pace around the shoreline
       let a = WALK_START;
       let x = 0, z = 0, r = 50;
@@ -224,6 +242,5 @@ export async function createGlbPeople(yacht) {
       walker.holder.position.set(x, islandGroundAt(x, z) - 0.01, z);
       walker.holder.rotation.y = Math.atan2(dirX, dirZ); // model faces +Z
       walkRadius = r;
-    },
-  };
+  }
 }
