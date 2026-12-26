@@ -159,29 +159,47 @@ async function main() {
   let aerialYaw = Math.atan2(aerialOffset.x, aerialOffset.z);
   let aerialPitch = Math.asin(aerialOffset.y / aerialRadius);
   let overviewDrag = null;
+  const overviewPointers = new Map();
   const overviewLook = (dx, dy) => {
     if (!overview) return;
     aerialYaw -= dx * 0.0032;
     aerialPitch = Math.max(0.05, Math.min(1.3, aerialPitch + dy * 0.0032));
   };
+  // One finger turns the overview; two fingers are left to the swimmer's pan and pinch.
   canvas.addEventListener('pointerdown', (e) => {
-    if (overview) overviewDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    if (!overview) return;
+    overviewPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    overviewDrag = overviewPointers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
   });
   addEventListener('pointermove', (e) => {
     if (!overview) return;
+    const p = overviewPointers.get(e.pointerId);
+    if (p) { p.x = e.clientX; p.y = e.clientY; }
     if (document.pointerLockElement === canvas) {
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
       overviewLook(e.movementX, e.movementY);
       return;
     }
-    if (!overviewDrag || e.pointerId !== overviewDrag.id) return;
+    if (!overviewDrag || e.pointerId !== overviewDrag.id || overviewPointers.size !== 1) return;
     const dx = e.clientX - overviewDrag.x, dy = e.clientY - overviewDrag.y;
     overviewDrag.x = e.clientX;
     overviewDrag.y = e.clientY;
     overviewLook(dx, dy);
   });
-  addEventListener('pointerup', (e) => { if (overviewDrag && e.pointerId === overviewDrag.id) overviewDrag = null; });
-  addEventListener('pointercancel', () => { overviewDrag = null; });
+  const overviewLift = (e) => {
+    overviewPointers.delete(e.pointerId);
+    if (overviewPointers.size === 1) {
+      const [id, at] = [...overviewPointers.entries()][0];
+      overviewDrag = { id, x: at.x, y: at.y };
+    } else overviewDrag = null;
+  };
+  addEventListener('pointerup', overviewLift);
+  addEventListener('pointercancel', overviewLift);
+  swimmer.on((type, data) => {
+    if (type === 'pinch' && overview) {
+      aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-data.delta * 1.2)));
+    }
+  });
   // Wheel / trackpad scroll zooms the overview; WASD pans the aim point.
   canvas.addEventListener('wheel', (e) => {
     if (!overview) return;
@@ -206,8 +224,9 @@ async function main() {
   if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState });
 
   let baseFov = 62;
-  // The zoom buttons (touch) and +/- keys scale the view: in the water a narrower FOV, in the aerial overview
-  // a shorter orbit radius. Wheel and trackpad scrolling still zoom the overview alone.
+  // +/- keys scale the view: in the water a narrower FOV, in the aerial overview a shorter orbit radius.
+  // Touch pinch moves the camera in the water (swimmer.dolly) and the orbit radius in the overview.
+  // Wheel and trackpad scrolling still zoom the overview alone.
   let swimZoom = 1;
   const resize = () => {
     renderer.setPixelRatio(pixelRatioFor(innerWidth, innerHeight, quality.maxPixels));
@@ -238,7 +257,7 @@ async function main() {
     world.time += dt;
     uniforms.time.value = world.time;
     const zoomDir = Math.max(-1, Math.min(1,
-      (zoomKeys.has('in') || swimmer.buttons.zoomIn ? 1 : 0) - (zoomKeys.has('out') || swimmer.buttons.zoomOut ? 1 : 0)));
+      (zoomKeys.has('in') ? 1 : 0) - (zoomKeys.has('out') ? 1 : 0)));
     if (zoomDir && !overview) swimZoom = Math.max(0.5, Math.min(1.35, swimZoom * Math.exp(-zoomDir * 1.2 * realDt)));
     // you move first: the fish, the turtle and the culling all react to where you are
     swimmer.update(realDt, world.time, baseFov * swimZoom);

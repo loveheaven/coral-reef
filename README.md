@@ -100,12 +100,13 @@ A push to `main` builds the site and publishes it to GitHub Pages
 | **Shift** | Faster |
 | **M** or the speaker button | Sound on and off |
 
-On a touch screen only what you can do right now is on screen. The left thumb steers wherever it
-lands (push the stick to its rim to go faster) and the right thumb looks. Under water two buttons go
-up and down; afloat only down is left, to dive. The speaker button sits in the corner. Portrait and
-landscape both work, the page never scrolls or zooms, and the first tap asks for full screen where
-the browser allows it. Touch was tested on an emulated phone (`node scripts/touch.mjs`), not on a
-real one.
+On a touch screen the gestures work like an orbit viewer: any single finger turns the view, two
+fingers dragged together swim forward, back or sideways (push past the rim to go faster), and
+pinching moves the camera in or out without changing the lens. There is no left/right hand split.
+Under water two buttons go up and down; afloat only down is left, to dive. The speaker button sits
+in the corner. Portrait and landscape both work, the page never scrolls or zooms, and the first tap
+asks for full screen where the browser allows it. Touch was tested on an emulated phone
+(`node scripts/touch.mjs`), not on a real one.
 
 | URL option | Effect |
 |---|---|

@@ -1,6 +1,6 @@
 // The only things drawn over the reef. On a desktop: a hint that goes away once you swim and a sound switch. On
-// a touch screen only what the moment needs: a stick wherever the left thumb lands, up and down while you swim
-// under water, down when you float at the surface, and the sound switch in the corner.
+// a touch screen only what the moment needs: up and down while you swim under water, down when you float at
+// the surface, and the sound switch in the corner. One finger looks, two fingers swim and pinch zooms.
 // With ?hud=0 none of it is made.
 import { IS_TOUCH } from '../core/config.js';
 
@@ -12,7 +12,6 @@ const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M8 
 const SWASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2 16c2.5-2 4-2 6.5 0s4 2 6.5 0 4-2 6.5 0"/><path class="s" d="M2 20c2.5-2 4-2 6.5 0s4 2 6.5 0 4-2 6.5 0"/><path class="s" d="M6 10c1.8-3.5 4-5 6-5s4.2 1.5 6 5"/></svg>';
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle class="s" cx="12" cy="12" r="2.6"/></svg>';
 const CHEVRON = (up) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="s" d="${up ? 'M5 15l7-7 7 7' : 'M5 9l7 7 7-7'}"/></svg>`;
-const ZOOM = (plus) => `<svg viewBox="0 0 24 24" aria-hidden="true"><circle class="s" cx="10.5" cy="10.5" r="6.5"/><path class="s" d="M15.2 15.2L21 21"/><path class="s" d="${plus ? 'M7.5 10.5h6M10.5 7.5v6' : 'M7.5 10.5h6'}"/></svg>`;
 
 const el = (tag, className, html = '') => {
   const e = document.createElement(tag);
@@ -46,7 +45,7 @@ function modeOf(swimmer) {
 
 /** The thumb controls. Everything is made once; a change of state only flips classes, and CSS does the fading. */
 function createTouchControls({ root, swimmer }) {
-  // the right thumb's buttons: up and down in the water
+  // the buttons: up and down in the water
   const pad = el('div', 'pad');
   const holds = [];
   const hold = (className, html, name, aria) => {
@@ -80,22 +79,7 @@ function createTouchControls({ root, swimmer }) {
   };
   const up = hold('up', CHEVRON(true), 'up', 'Swim up');
   const down = hold('down', CHEVRON(false), 'down', 'Swim down');
-  const zin = hold('zin', ZOOM(true), 'zoomIn', 'Zoom in');
-  const zout = hold('zout', ZOOM(false), 'zoomOut', 'Zoom out');
   root.append(pad);
-
-  const stick = el('div', 'stick', '<i></i>');
-  root.append(stick);
-  swimmer.on((type, data) => {
-    if (type !== 'stick') return;
-    stick.classList.toggle('on', data.active);
-    if (!data.active) return;
-    stick.style.transform = `translate(${data.x0}px, ${data.y0}px)`;
-    stick.firstChild.style.transform = `translate(${data.x}px, ${data.y}px)`;
-    // pushed to the rim: faster
-    const fast = Math.hypot(data.x, data.y) > 54;
-    if (fast !== stick.classList.contains('fast')) stick.classList.toggle('fast', fast);
-  });
 
   const shown = new Map();
   const show = (node, on) => {
@@ -110,8 +94,6 @@ function createTouchControls({ root, swimmer }) {
       const playing = mode !== 'start';
       show(up.b, playing && mode === 'under');
       show(down.b, playing && (mode === 'under' || mode === 'float'));
-      show(zin.b, playing);
-      show(zout.b, playing);
       for (const h of holds) if (!shown.get(h.b)) h.drop();
     },
   };
@@ -121,7 +103,7 @@ export function createHud({ swimmer, audio, overview, anim }) {
   const root = el('div', `hud${IS_TOUCH ? ' touch' : ''}`);
 
   const hint = el('div', 'hint', IS_TOUCH
-    ? '<b>Tap to dive in</b><span>left thumb swims · right thumb looks</span>'
+    ? '<b>Tap to dive in</b><span>one finger looks · two fingers swim · pinch to move in and out</span>'
     : '<b>Click to dive in</b><span>WASD swim · mouse look · Space up · C down · Shift faster · swim up to break the surface</span>');
   root.append(hint);
 

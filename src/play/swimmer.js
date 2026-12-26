@@ -47,14 +47,16 @@ export function coralHeights(colonies) {
 export function createSwimmer({ camera, element, colonies, coralTop = coralHeights(colonies) }) {
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
-  const stick = { x: 0, y: 0 };
-  const buttons = { up: false, down: false, zoomIn: false, zoomOut: false };
+  const touchMove = { x: 0, y: 0 };
+  let touchBoost = false;
+  let dolly = 0, wantDolly = 0;
+  const buttons = { up: false, down: false };
   const listeners = [];
   const emit = (type, data = {}) => { for (const l of listeners) l(type, data); };
 
   const position = camera.position.clone();
   const velocity = new THREE.Vector3();
-  const wish = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3();
+  const wish = new THREE.Vector3(), forward = new THREE.Vector3(), right = new THREE.Vector3(), viewDir = new THREE.Vector3();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   let yaw = 0, pitch = 0, wantYaw = 0, wantPitch = 0, roll = 0;
   let state = 'under';
@@ -74,6 +76,7 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     velocity.set(0, 0, 0);
     lookFrom(from, to);
     roll = 0;
+    dolly = wantDolly = 0;
     held = true;
     state = from[1] > 0.05 ? 'float' : 'under';
     apply(0);
@@ -150,43 +153,77 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     look(e.movementX * k, e.movementY * k);
   });
 
-  // ---------- touch: left side steers, right side looks ----------
+  // ---------- touch: one finger looks, two fingers swim, pinch zooms ----------
+  // Like an orbit viewer: any single finger turns the view, no left/right split. Two fingers
+  // dragged together swim (forward/back/strafe); spreading them pushes the camera in, pinching pulls it out.
   const touches = new Map();
+  let touchAnchor = null, lastPinch = 0;
+  const pair = () => [...touches.values()].slice(0, 2);
+  const pairAnchor = () => {
+    const [a, b] = pair();
+    return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  const clearTouchMove = () => {
+    touchMove.x = touchMove.y = 0;
+    touchBoost = false;
+    touchAnchor = null;
+    lastPinch = 0;
+  };
   element.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') return;
     // no mouse events made up from the touch afterwards: they would ask for pointer lock on a phone
     e.preventDefault();
     emit('gesture');
     release();
-    const role = e.clientX < innerWidth * 0.45 && ![...touches.values()].some((t) => t.role === 'stick') ? 'stick' : 'look';
-    touches.set(e.pointerId, { role, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     element.setPointerCapture?.(e.pointerId);
-    if (role === 'stick') emit('stick', { x0: e.clientX, y0: e.clientY, x: 0, y: 0, active: true });
+    clearTouchMove();
+    if (touches.size >= 2) {
+      touchAnchor = pairAnchor();
+      lastPinch = touchAnchor.dist;
+    }
   });
   element.addEventListener('pointermove', (e) => {
     const t = touches.get(e.pointerId);
     if (!t) return;
-    if (t.role === 'look') {
-      look((e.clientX - t.x) * 0.0052, (e.clientY - t.y) * 0.0052);
-    } else {
-      const radius = 56;
-      let dx = (e.clientX - t.x0) / radius, dy = (e.clientY - t.y0) / radius;
-      const len = Math.hypot(dx, dy);
-      if (len > 1) { dx /= len; dy /= len; }
-      stick.x = dx;
-      stick.y = -dy;
-      emit('stick', { x0: t.x0, y0: t.y0, x: dx * radius, y: dy * radius, active: true });
-    }
+    const px = t.x, py = t.y;
     t.x = e.clientX;
     t.y = e.clientY;
+    if (touches.size === 1) {
+      look((t.x - px) * 0.0052, (t.y - py) * 0.0052);
+      return;
+    }
+    if (!touchAnchor) {
+      touchAnchor = pairAnchor();
+      lastPinch = touchAnchor.dist;
+      return;
+    }
+    const [a, b] = pair();
+    const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    const radius = 56;
+    let dx = (cx - touchAnchor.cx) / radius, dy = (cy - touchAnchor.cy) / radius;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    touchMove.x = dx;
+    touchMove.y = -dy;
+    touchBoost = Math.hypot(dx, dy) > 0.98;
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (lastPinch > 0 && dist > 0) {
+      const change = Math.log(dist / lastPinch);
+      if (Math.abs(change) > 0.0005) {
+        const delta = change * 2.2;
+        wantDolly = clamp(wantDolly + delta, -2.5, 3.5);
+        emit('pinch', { delta });
+      }
+    }
+    lastPinch = dist;
   });
   const lift = (e) => {
-    const t = touches.get(e.pointerId);
-    if (!t) return;
-    touches.delete(e.pointerId);
-    if (t.role === 'stick') {
-      stick.x = stick.y = 0;
-      emit('stick', { active: false });
+    if (!touches.delete(e.pointerId)) return;
+    clearTouchMove();
+    if (touches.size >= 2) {
+      touchAnchor = pairAnchor();
+      lastPinch = touchAnchor.dist;
     }
   };
   element.addEventListener('pointerup', lift);
@@ -196,11 +233,11 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
   const key = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
 
   function readInput() {
-    input.forward = clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + stick.y, -1, 1);
-    input.strafe = clamp(key('KeyD') - key('KeyA') + stick.x, -1, 1);
+    input.forward = clamp(key('KeyW', 'ArrowUp') - key('KeyS', 'ArrowDown') + touchMove.y, -1, 1);
+    input.strafe = clamp(key('KeyD') - key('KeyA') + touchMove.x, -1, 1);
     input.rise = clamp(key('Space', 'KeyE') - key('KeyC', 'KeyQ') + (buttons.up ? 1 : 0) - (buttons.down ? 1 : 0), -1, 1);
     input.turn = key('ArrowRight') - key('ArrowLeft');
-    input.boost = !!key('ShiftLeft', 'ShiftRight') || Math.hypot(stick.x, stick.y) > 0.98;
+    input.boost = !!key('ShiftLeft', 'ShiftRight') || touchBoost;
     if (script) Object.assign(input, script);
   }
 
@@ -346,6 +383,7 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     get yaw() { return yaw; },
     get pitch() { return pitch; },
     get held() { return held; },
+    get dolly() { return dolly; },
     on(listener) { listeners.push(listener); },
     setPose,
     drive,
@@ -387,6 +425,12 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
         camera.position.y += Math.sin(time * 1.25) * 0.014 + Math.sin(stroke) * 0.007 * effort;
       }
       apply();
+      dolly = damp(dolly, wantDolly, 12, dt);
+      if (Math.abs(dolly) > 0.0005) {
+        viewDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        camera.position.addScaledVector(viewDir, dolly);
+        camera.position.y = Math.max(camera.position.y, seabed(camera.position.x, camera.position.z) + 0.12);
+      }
 
       fovKick = damp(fovKick, mix(0, 5, clamp((velocity.length() - 1.7) / 1.8)), 3, dt);
       const fov = baseFov + fovKick;

@@ -6,7 +6,10 @@
 // An emulator is not a phone: real phone GPUs, Safari, the notch itself and how a thumb feels are not tested.
 import fs from 'node:fs';
 import path from 'node:path';
+// REEF_SOFTWARE_GPU=1 allows a software adapter so the gestures and layout can be checked without a GPU.
 import { launch, assertGpu, bye } from './gpu.mjs';
+
+const TIMEOUT = process.env.REEF_SOFTWARE_GPU ? 1800000 : 240000;
 import { serve, ROOT } from './serve.mjs';
 
 const argv = process.argv.slice(2);
@@ -20,7 +23,7 @@ const PORTRAIT = { name: 'portrait', width: 390, height: 844, insets: { top: 47,
 const t0 = Date.now();
 const { url } = await serve();
 // autoplay: false, so sound has to wait for a real gesture as it does on a phone
-const { page, context } = await launch({ width: LANDSCAPE.width, height: LANDSCAPE.height, dpr: 3, mobile: true, autoplay: false, headed: argv.includes('--headed'), timeout: 240000 });
+const { page, context } = await launch({ width: LANDSCAPE.width, height: LANDSCAPE.height, dpr: 3, mobile: true, autoplay: false, headed: argv.includes('--headed'), timeout: TIMEOUT });
 const problems = [];
 page.on('pageerror', (e) => problems.push(`pageerror ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') problems.push(`console ${m.text()}`); });
@@ -57,6 +60,7 @@ const me = () => page.evaluate(() => {
   return {
     state: s.state, held: s.held, x: s.position.x, y: s.position.y, z: s.position.z, yaw: s.yaw, pitch: s.pitch,
     speed: Math.hypot(s.velocity.x, s.velocity.z), vy: s.velocity.y, input: { ...s.input }, buttons: { ...s.buttons },
+    dolly: s.dolly, cx: window.__reef.camera.position.x, cy: window.__reef.camera.position.y, cz: window.__reef.camera.position.z, fov: window.__reef.camera.fov,
   };
 });
 const CONTROLS = { sound: '.sound', up: '.pad .up', down: '.pad .down', hint: '.hint' };
@@ -147,7 +151,9 @@ const turn = async (to) => {
 // ---------- load ----------
 await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: LANDSCAPE.insets });
 await page.goto(`${url}?nostar`, { waitUntil: 'load' });
-await assertGpu(page);
+// A real GPU is the rule; REEF_SOFTWARE_GPU=1 only to check gestures and layout on a machine without one.
+if (process.env.REEF_SOFTWARE_GPU) console.log('[gpu] software GPU allowed (REEF_SOFTWARE_GPU): frames are slow, gestures still real');
+else await assertGpu(page);
 await page.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 120000 });
 await page.waitForTimeout(1300); // the loading screen fades away
 await page.evaluate(async () => {
@@ -208,52 +214,71 @@ await page.evaluate(async () => {
   console.log(`        full screen after the first tap: ${r.full ? 'yes' : 'no (refused or not offered; that is allowed)'}`);
 }
 
-/** One orientation's worth of play: swim, look, up and down, the surface, the sound switch. */
+/** One orientation's worth of play: look, swim with two fingers, pinch, up and down, the surface. */
 async function pass() {
   const W = phone.width, H = phone.height;
-  const STICK = { x: Math.round(W * 0.18), y: Math.round(H * 0.72) };
-  const LOOK = { x: Math.round(W * 0.68), y: Math.round(H * 0.42) };
+  const LEFT = { x: Math.round(W * 0.18), y: Math.round(H * 0.72) };
+  const RIGHT = { x: Math.round(W * 0.68), y: Math.round(H * 0.42) };
+  const gone = () => page.evaluate(() => ({ stick: !!document.querySelector('.stick'), zoom: !!document.querySelector('.zin') || !!document.querySelector('.zout') }));
 
   // ---------- swimming ----------
-  await page.evaluate(() => { const h = T.C.CAMERAS.hero; T.pose(h.position, h.target); window.__reef.advance(1 / 60); });
+  await page.evaluate(() => {
+    const h = T.C.CAMERAS.hero; T.pose(h.position, h.target); window.__reef.advance(1 / 60);
+    document.querySelectorAll('.hud button').forEach((b) => b.blur());
+  });
   await expectControls(['up', 'down'], 'under water: up and down, nothing else');
   await layout('under water');
   await shot('1-under-water');
 
-  // the stick
+  // one finger looks, wherever it lands (no left/right split any more)
   let a = await me();
-  await down(1, STICK.x, STICK.y);
-  await move(1, STICK.x, STICK.y - 38);
-  await run(1);
+  await down(1, LEFT.x, LEFT.y);
+  await move(1, LEFT.x - 90, LEFT.y - 20, 6);
+  await run(0.5);
   let b = await me();
-  const fwd = { x: -Math.sin(a.yaw), z: -Math.cos(a.yaw) };
-  const went = (b.x - a.x) * fwd.x + (b.z - a.z) * fwd.z;
-  check('the stick swims you forward', b.input.forward > 0.5 && !b.input.boost && went > 0.5, `stick ${b.input.forward.toFixed(2)}, ${went.toFixed(2)} m ahead in 1 s`);
-  await move(1, STICK.x, STICK.y - 75);
-  await run(0.8);
-  b = await me();
-  const fast = await page.evaluate(() => document.querySelector('.stick').classList.contains('fast'));
-  check('the stick pushed to its rim is faster, and shows it', b.input.boost && fast, `boost ${b.input.boost}, rim lit ${fast}`);
-  await move(1, STICK.x, STICK.y - 38);
+  const turned = a.yaw - b.yaw, tilted = b.pitch - a.pitch;
+  check('one finger on the left turns the view', Math.abs(turned) > 0.3 && Math.abs(tilted) > 0.04, `turned ${(-turned * 57.3).toFixed(0)}°, tilted ${(tilted * 57.3).toFixed(0)}°`);
+  check('one finger alone does not swim', b.input.forward === 0 && b.input.strafe === 0, `forward ${b.input.forward}, strafe ${b.input.strafe}`);
+  await up(1);
+  await run(0.1);
 
-  // and the look, at the same time
   a = await me();
-  await down(2, LOOK.x, LOOK.y);
-  await move(2, LOOK.x - 90, LOOK.y + 20, 6);
+  await down(1, RIGHT.x, RIGHT.y);
+  await move(1, RIGHT.x + 80, RIGHT.y + 30, 6);
   await run(0.5);
   b = await me();
-  const turned = a.yaw - b.yaw, tilted = a.pitch - b.pitch;
-  check('a drag on the right turns the view', Math.abs(turned) > 0.3 && Math.abs(tilted) > 0.04, `turned ${(-turned * 57.3).toFixed(0)}°, tilted ${(-tilted * 57.3).toFixed(0)}°`);
-  check('stick and look work together', b.input.forward > 0.5 && Math.hypot(b.x - a.x, b.z - a.z) > 0.3, `still swimming (${b.input.forward.toFixed(2)}) while turning`);
-  await shot('2-stick-and-look');
+  check('one finger on the right turns it too', Math.abs(a.yaw - b.yaw) > 0.3, `turned ${((b.yaw - a.yaw) * 57.3).toFixed(0)}°`);
+  await up(1);
+  await run(0.1);
 
-  // a third finger on the up button while both are held, then dragged off across the view
+  // two fingers dragged together swim forward, like an orbit viewer's pan
+  a = await me();
+  await down(1, LEFT.x, LEFT.y + 40);
+  await down(2, LEFT.x + 60, LEFT.y + 40);
+  await move(1, LEFT.x, LEFT.y + 40 - 40, 4);
+  await move(2, LEFT.x + 60, LEFT.y + 40 - 40, 4);
+  await run(1);
+  b = await me();
+  const fwd = { x: -Math.sin(a.yaw), z: -Math.cos(a.yaw) };
+  const went = (b.x - a.x) * fwd.x + (b.z - a.z) * fwd.z;
+  check('two fingers up swim you forward', b.input.forward > 0.5 && !b.input.boost && went > 0.5, `forward ${b.input.forward.toFixed(2)}, ${went.toFixed(2)} m ahead in 1 s`);
+  check('two fingers do not turn the view', Math.abs(b.yaw - a.yaw) < 0.02, `turned ${((b.yaw - a.yaw) * 57.3).toFixed(2)}°`);
+  await move(1, LEFT.x, LEFT.y + 40 - 80, 4);
+  await move(2, LEFT.x + 60, LEFT.y + 40 - 80, 4);
+  await run(0.8);
+  b = await me();
+  check('two fingers pushed to the rim are faster', b.input.boost, `boost ${b.input.boost}, forward ${b.input.forward.toFixed(2)}`);
+  await move(1, LEFT.x, LEFT.y + 40 - 40, 4);
+  await move(2, LEFT.x + 60, LEFT.y + 40 - 40, 4);
+  await run(0.2);
+
+  // a third finger on the up button while two are swimming, then dragged off across the view
   const upAt = await centre('.pad .up');
   a = await me();
   await down(3, upAt.x, upAt.y);
   await run(0.6);
   b = await me();
-  check('up, pressed while stick and look are held', b.buttons.up && b.input.rise === 1 && b.y > a.y + 0.15 && b.input.forward > 0.5, `rose ${(b.y - a.y).toFixed(2)} m, still swimming`);
+  check('up, pressed while two fingers swim', b.buttons.up && b.input.rise === 1 && b.y > a.y + 0.15 && b.input.forward > 0.5, `rose ${(b.y - a.y).toFixed(2)} m, still swimming`);
   a = await me();
   await move(3, upAt.x - W * 0.5, upAt.y - H * 0.3, 8);
   await run(0.3);
@@ -263,19 +288,36 @@ async function pass() {
   await up(3);
   await run(0.1);
   b = await me();
-  check('lifting that finger lets go of up, and only up', !b.buttons.up && b.input.rise === 0 && b.input.forward > 0.5, `rise ${b.input.rise}, stick ${b.input.forward.toFixed(2)}`);
-  const downAt = await centre('.pad .down');
+  check('lifting that finger lets go of up, and only up', !b.buttons.up && b.input.rise === 0 && b.input.forward > 0.5, `rise ${b.input.rise}, forward ${b.input.forward.toFixed(2)}`);
+
+  // pinch: spreading pushes the camera in, pinching pulls it out, and the lens stays the same
   a = await me();
-  await down(3, downAt.x, downAt.y);
+  const before = a.dolly;
+  for (let i = 1; i <= 8; i++) {
+    await move(1, LEFT.x - 30 - i * 10, LEFT.y + 40, 1);
+    await move(2, LEFT.x + 30 + i * 10, LEFT.y + 40, 1);
+  }
   await run(0.6);
   b = await me();
-  await up(3);
-  check('down goes down', b.input.rise === -1 && b.vy < a.vy - 1, `vertical speed ${a.vy.toFixed(2)} → ${b.vy.toFixed(2)} m/s`);
+  const travel = (b.cx - a.cx) * -Math.sin(a.yaw) + (b.cz - a.cz) * -Math.cos(a.yaw);
+  check('spreading two fingers moves the camera in', b.dolly > before + 0.3 && travel > 0.2 && Math.abs(b.fov - a.fov) < 0.05,
+    `dolly ${before.toFixed(2)} → ${b.dolly.toFixed(2)}, ${travel.toFixed(2)} m ahead, fov ${a.fov.toFixed(1)} → ${b.fov.toFixed(1)}`);
+  check('pinching does not swim you', b.input.forward === 0 && Math.hypot(b.x - a.x, b.z - a.z) < 0.05, `forward ${b.input.forward}`);
+  a = await me();
+  for (let i = 1; i <= 8; i++) {
+    await move(1, LEFT.x - 110 + i * 10, LEFT.y + 40, 1);
+    await move(2, LEFT.x + 110 - i * 10, LEFT.y + 40, 1);
+  }
+  await run(0.6);
+  b = await me();
+  check('pinching two fingers pulls it out', b.dolly < a.dolly - 0.2, `dolly ${a.dolly.toFixed(2)} → ${b.dolly.toFixed(2)}`);
   await up(2);
   await up(1);
   await run(0.1);
   b = await me();
-  check('fingers lifted, nothing left pressed', b.input.forward === 0 && b.input.strafe === 0 && b.input.rise === 0 && !(await page.evaluate(() => document.querySelector('.stick').classList.contains('on'))), '');
+  check('fingers lifted, nothing left pressed', b.input.forward === 0 && b.input.strafe === 0 && b.input.rise === 0, '');
+  const goneNow = await gone();
+  check('the stick and the zoom buttons are gone', goneNow.stick === false && goneNow.zoom === false, 'no .stick, no .zin/.zout');
 
   // ---------- up through the surface: the up button goes, and lets go as it does ----------
   await page.evaluate(() => { const h = T.C.CAMERAS.hero; T.pose([h.position[0], -1.4, h.position[2]], [h.target[0], -1.2, h.target[2]]); window.__reef.advance(1 / 60); });
