@@ -36,7 +36,6 @@ function makeManta(source, animations, { center, radius, speed, phase, bob, wing
   holder.position.copy(pos);
   return {
     holder, mixer, action, wasVisible: true,
-    size: wingspan,
     duration: action?.getClip().duration ?? 0,
     update(dt, time) {
       mixer.update(dt);
@@ -216,11 +215,10 @@ export async function createGlbFauna() {
           if (visible) p.update(dt, time);
           continue;
         }
+        const range = above ? VIEW_RANGE.mantaAbove : VIEW_RANGE.manta;
         const visible = view
-          ? view.visibleSize(p.holder.position, p.size, {
-              radius: Math.max(p.size * 0.5, 2), maxRange: above ? VIEW_RANGE.mantaAbove : Infinity,
-            })
-          : true;
+          ? view.visible(p.holder.position, range, { radius: 6 })
+          : (!cam || p.holder.position.distanceToSquared(cam.position) <= range * range);
         p.holder.visible = visible;
         if (!visible) { p.wasVisible = false; continue; }
         if (!p.wasVisible) {
