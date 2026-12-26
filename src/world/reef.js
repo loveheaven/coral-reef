@@ -282,9 +282,9 @@ export function createReef({ lodNear = 11, lodMid = 26, density = 1 } = {}) {
   const sphere = new THREE.Sphere();
   const lastPosition = new THREE.Vector3(1e9, 0, 0);
   const lastQuaternion = new THREE.Quaternion();
-  let lastFov = 0, lastAspect = 0;
+  let lastFov = 0, lastAspect = 0, lastDetail = 1;
 
-  function cull(camera) {
+  function cull(camera, detail = 1) {
     projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreen, camera.coordinateSystem);
     const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
@@ -306,7 +306,7 @@ export function createReef({ lodNear = 11, lodMid = 26, density = 1 } = {}) {
         sphere.radius = it.radius + (d < 20 ? 3.5 : 1);
         if (!frustum.intersectsSphere(sphere)) continue;
         const size = smooth(0.15, 0.9, it.radius);
-        const lod = Math.min(top, d + lift < lodNear * (0.6 + 0.6 * size) ? 0 : d + lift < lodMid * (0.7 + 0.5 * size) ? 1 : 2);
+        const lod = Math.min(top, d + lift < lodNear * detail * (0.6 + 0.6 * size) ? 0 : d + lift < lodMid * detail * (0.7 + 0.5 * size) ? 1 : 2);
         const mesh = meshes[lod];
         const k = counts[lod]++;
         mesh.instanceMatrix.array.set(it.matrix, k * 16);
@@ -346,18 +346,21 @@ export function createReef({ lodNear = 11, lodMid = 26, density = 1 } = {}) {
     placed,
     materials,
     stats: () => ({ colonies: placed.length }),
-    update(dt, time, camera) {
+    update(dt, time, camera, view) {
       camera.updateMatrixWorld();
+      const detail = view ? (view.overviewMix > 0.5 ? 0.65 : view.aboveWater ? 0.85 : 1) : 1;
       const moved = lastPosition.distanceToSquared(camera.position) > 0.09
         || Math.abs(lastQuaternion.dot(camera.quaternion)) < 0.9995
-        || lastFov !== camera.fov || lastAspect !== camera.aspect;
+        || lastFov !== camera.fov || lastAspect !== camera.aspect
+        || lastDetail !== detail;
       if (!moved) return;
       lastPosition.copy(camera.position);
       lastQuaternion.copy(camera.quaternion);
       lastFov = camera.fov;
       lastAspect = camera.aspect;
+      lastDetail = detail;
       camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-      cull(camera);
+      cull(camera, detail);
     },
   };
 }

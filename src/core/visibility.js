@@ -12,6 +12,7 @@ export const VIEW_RANGE = Object.freeze({
   walker: 85,
   swimmer: 85,
   underwater: 95,
+  underwaterAbove: 45,
   manta: 220,
   mantaAbove: 65,
   turtle: 140,
@@ -19,6 +20,9 @@ export const VIEW_RANGE = Object.freeze({
   fish: 45,
   fishAbove: 40,
   fishOverview: 500,
+  school: 48,
+  schoolAbove: 30,
+  schoolCompute: 60,
   particles: 32,
 });
 

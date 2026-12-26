@@ -7,6 +7,7 @@
 // and line up; the small reef species drop into the coral. A splash at the surface sends a shock outward,
 // everything parts around the turtle, and the pickers gather where a parrotfish is crunching coral.
 import * as THREE from 'three/webgpu';
+import { VIEW_RANGE } from '../core/visibility.js';
 import {
   Fn, If, Loop, float, int, vec2, vec3, vec4, uniform, instancedArray, instanceIndex, texture, normalGeometry,
   normalLocal, positionGeometry, dot, cross, normalize, length, max, min, clamp, sin, cos, mix, hash, exp, step, smoothstep,
@@ -260,12 +261,13 @@ export function createSchools({ renderer, scale = 1, senses = null }) {
     return { def, compute: flock, anchor, mesh, positions, velocities, count: N };
   });
 
+  let schoolAcc = 0;
   return {
     group,
     flocks,
     /** A parrotfish bit the reef at `at`: the pickers nearby come for the crumbs. */
     feed(at) { food.value.set(at.x, at.y + 0.12, at.z, 1); },
-    update(dt, time, camera) {
+    update(dt, time, camera, view) {
       if (dt <= 0) return;
       dtU.value = Math.min(dt, 1 / 30);
       timeU.value = time;
@@ -281,14 +283,23 @@ export function createSchools({ renderer, scale = 1, senses = null }) {
           shocks[i].strength.value = s.strength;
         });
       }
+      const above = view ? view.aboveWater : camera.position.y > -1.6;
+      const range = above ? VIEW_RANGE.schoolAbove : VIEW_RANGE.school;
+      const computeRange = above ? VIEW_RANGE.schoolAbove + 10 : VIEW_RANGE.schoolCompute;
+      schoolAcc += dt;
+      const doCompute = !above || schoolAcc >= 1 / 12;
       for (const f of flocks) {
         const [x, y, z] = f.def.anchor(time);
         f.anchor.value.set(x, y, z);
-        // schools far away are hidden and left to rest
+        // schools far away are hidden and left to rest; above water they need to be much closer
+        const visible = view
+          ? view.visible(f.anchor.value, range, { radius: 4 })
+          : camera.position.distanceTo(f.anchor.value) < range;
+        f.mesh.visible = visible;
         const distance = camera.position.distanceTo(f.anchor.value);
-        f.mesh.visible = distance < 48;
-        if (distance < 60) renderer.compute(f.compute);
+        if (distance < computeRange && doCompute) renderer.compute(f.compute);
       }
+      if (doCompute) schoolAcc = 0;
     },
   };
 }

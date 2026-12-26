@@ -25,6 +25,7 @@ import { createGlbPeople } from './world/glb-people.js';
 import { createJellyfish } from './life/jellyfish.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
+import { ISLAND } from './world/layout.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
 import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
@@ -305,10 +306,20 @@ async function main() {
     // sunbeams only exist seen from under the water
     const eyeDepth = waveHeight(camera.position.x, camera.position.z, world.time) - camera.position.y;
     post.beamStrength.value = THREE.MathUtils.smoothstep(eyeDepth, 0.0, 0.6);
-    caustics.render(renderer, world.time);
+    // Caustics every frame under water; above water and away from the shallows they can update slower.
+    let causticInterval = 0;
+    if (visibility.aboveWater) {
+      const farShore = Math.hypot(camera.position.x - ISLAND.x, camera.position.z - ISLAND.z) > 90;
+      causticInterval = farShore || visibility.overviewMix > 0.5 ? 0.1 : 1 / 30;
+    }
+    if (causticInterval === 0 || world.time - causticStamp >= causticInterval) {
+      caustics.render(renderer, world.time);
+      causticStamp = world.time;
+    }
     post.render();
   };
 
+  let causticStamp = -Infinity;
   let last = performance.now();
   renderer.setAnimationLoop((now) => {
     const rawDt = Math.min(0.05, Math.max(0, (now - last) / 1000));

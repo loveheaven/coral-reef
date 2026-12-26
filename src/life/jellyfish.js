@@ -489,9 +489,11 @@ export function createJellyfish() {
         Math.cos(time * 0.2 + j.phaseOffset) * 0.09,
       );
 
+      const above = view ? view.aboveWater : (cam && cam.position.y > -1.6);
+      const range = above ? VIEW_RANGE.underwaterAbove : VIEW_RANGE.underwater;
       const visible = !overview && (view
-        ? view.visible(j.root.position, VIEW_RANGE.underwater, { radius: 4 })
-        : (!cam || j.root.position.distanceToSquared(cam.position) <= VIEW_RANGE.underwater ** 2));
+        ? view.visible(j.root.position, range, { radius: 4 })
+        : (!cam || j.root.position.distanceToSquared(cam.position) <= range ** 2));
       j.root.visible = visible;
       if (!visible) { j.acc = 0; j.wasVisible = false; continue; }
 
