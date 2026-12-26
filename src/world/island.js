@@ -620,17 +620,41 @@ function beachLounger() {
   return group;
 }
 
-/** Common crane (animaJS crane GLB + its wade/walk motion) strolling the sand behind the loungers. */
-async function beachCrane() {
+/** Great egret (animaJS great-egret GLB + its wade/walk motion) strolling the sand behind the loungers. */
+async function beachEgret() {
   const group = new THREE.Group();
-  group.name = 'crane';
-  const gltf = await new GLTFLoader().loadAsync('/model/crane.glb');
+  group.name = 'egret';
+  const gltf = await new GLTFLoader().loadAsync('/model/great-egret.glb');
   const library = animalLibrary(gltf);
-  const model = library.get('crane');
-  if (!model) throw new Error('Missing crane model');
+  const model = library.get('great-egret');
+  if (!model) throw new Error('Missing great-egret model');
 
-  // Same ellipse as the old red-crowned crane, walked at the stride speed of
-  // the animaJS wading gait so the planted toes do not slide.
+  // Scale the rig and its anchors to a ~1.3 m standing height so the gait solver,
+  // stride speed and planted toes all work in the same scaled metres.
+  let top = -Infinity, bottom = Infinity;
+  for (const part of model.parts) {
+    part.geo.computeBoundingBox();
+    const box = part.geo.boundingBox;
+    top = Math.max(top, box.max.y + part.pivot.y);
+    bottom = Math.min(bottom, box.min.y + part.pivot.y);
+  }
+  const scale = 1.3 / (top - bottom);
+  for (const part of model.parts) {
+    part.geo.scale(scale, scale, scale);
+    part.pivot.multiplyScalar(scale);
+  }
+  model.foot *= scale;
+  model.fit *= scale;
+  model.radius *= scale;
+  model.span *= scale;
+  for (const value of Object.values(model.anchors)) {
+    if (Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)) {
+      value[0] *= scale; value[1] *= scale; value[2] *= scale;
+    }
+  }
+
+  // Same ellipse as the old crane, walked at the stride speed of the animaJS
+  // wading gait so the planted toes do not slide.
   const A = 4.5, B = 1.8, CENTRE_IN = 6.0;
   const { x: sx, z: sz, a: shoreA } = beachLoungerSpot();
   const outX = Math.cos(shoreA), outZ = Math.sin(shoreA);
@@ -653,13 +677,29 @@ async function beachCrane() {
   const perimeter = cum[N - 1] + Math.hypot(xs[N] - xs[N - 1], zs[N] - zs[N - 1]);
   cum[N] = perimeter;
 
+  // Parasol sits at local z = -0.72 in the lounger group, on the terrain's tangent plane.
+  const e = 0.35;
+  const nx = islandGroundAt(sx - e, sz) - islandGroundAt(sx + e, sz);
+  const nz = islandGroundAt(sx, sz - e) - islandGroundAt(sx, sz + e);
+  const normal = V(nx, 2 * e, nz).normalize();
+  const out = V(outX, 0, outZ);
+  const forward = out.clone().addScaledVector(normal, -out.dot(normal)).normalize();
+  const umbrellaX = sx - forward.x * 0.72, umbrellaZ = sz - forward.z * 0.72;
+  let nearest = 0, nearestDist = Infinity;
+  for (let i = 0; i < N; i++) {
+    const d = Math.hypot(xs[i] - umbrellaX, zs[i] - umbrellaZ);
+    if (d < nearestDist) { nearestDist = d; nearest = cum[i]; }
+  }
+
   const length = model.anchors.feet[1] - model.foot;
   const stride = length * 0.923;
   const rate = Math.round((Math.PI * 2 * 0.39) / stride) * 0.7 / (Math.PI * 2);
   const speed = stride * rate;
 
+  // Start a short stroll before the parasol so the first wing display arrives soon.
+  const pathStart = (nearest - 3.5 + perimeter) % perimeter;
   const path = (seconds, out) => {
-    const d = ((speed * seconds) % perimeter + perimeter) % perimeter;
+    const d = ((pathStart + speed * seconds) % perimeter + perimeter) % perimeter;
     let lo = 0, hi = N;
     while (lo + 1 < hi) {
       const mid = (lo + hi) >> 1;
@@ -692,13 +732,79 @@ async function beachCrane() {
   }
 
   const basis = new THREE.Matrix4(), local = new THREE.Matrix4(), result = new THREE.Matrix4();
+  const wingRot = new THREE.Matrix4(), wingPos = new THREE.Vector3();
+  const wingParts = {};
+  for (const name of ['armL', 'handL', 'armR', 'handR']) {
+    wingParts[name] = model.parts.find((p) => p.part === name);
+  }
+  const wingTransforms = {
+    armL: new THREE.Matrix4(), handL: new THREE.Matrix4(),
+    armR: new THREE.Matrix4(), handR: new THREE.Matrix4(),
+  };
+  function computeWing(side, id, angle, sweep, handAngle, handSweep) {
+    const shoulder = wingParts['arm' + id].pivot;
+    const wrist = wingParts['hand' + id].pivot;
+    const arm = wingTransforms['arm' + id], hand = wingTransforms['hand' + id];
+    arm.makeRotationX(-side * angle).multiply(wingRot.makeRotationY(-side * sweep));
+    arm.setPosition(shoulder.x, shoulder.y, shoulder.z);
+    wingPos.set(wrist.x - shoulder.x, wrist.y - shoulder.y, wrist.z - shoulder.z).applyMatrix4(arm);
+    hand.copy(arm)
+      .multiply(wingRot.makeRotationX(-side * handAngle))
+      .multiply(wingRot.makeRotationY(-side * handSweep));
+    hand.setPosition(wingPos.x, wingPos.y, wingPos.z);
+  }
+  const ease = (a, b, x) => {
+    const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  };
+
+  const DISPLAY = 4.4;
+  let walkTime = 0, state = 'walk', displayT = 0, lastT = null, armed = true;
+
   function update(t) {
-    const pose = walk({ seconds: t });
+    const dt = lastT == null ? 0 : Math.min(Math.max(t - lastT, 0), 0.1);
+    lastT = t;
+    if (state === 'walk') {
+      walkTime += dt;
+    }
+    const pose = walk({ seconds: walkTime });
     if (!pose) return;
+
+    if (state === 'walk') {
+      const d = (pathStart + speed * walkTime) % perimeter;
+      const gap = Math.min(Math.abs(d - nearest), perimeter - Math.abs(d - nearest));
+      if (!armed && gap > 2.2) armed = true;
+      const planted = !pose.support || (pose.support[0] && pose.support[1]);
+      if (armed && gap < 1.0 && planted) {
+        state = 'display';
+        displayT = 0;
+        armed = false;
+      }
+    } else {
+      displayT += dt;
+      if (displayT >= DISPLAY) {
+        state = 'walk';
+        displayT = 0;
+      }
+    }
+
+    const winging = state === 'display';
+    if (winging) {
+      const open = Math.min(ease(0, 0.8, displayT), 1 - ease(DISPLAY - 0.8, DISPLAY, displayT));
+      const phase = Math.max(0, displayT - 0.8) * Math.PI * 2 * 1.6;
+      const beat = Math.sin(phase) * open;
+      const angle = -1.15 * (1 - open) + open * (0.08 + 0.70 * beat);
+      const sweep = 1.15 * (1 - open) + open * (-0.10 * Math.sin(phase + 0.4));
+      const handAngle = -0.85 * (1 - open) + open * (0.05 + 0.34 * Math.sin(phase - 0.65));
+      const handSweep = 0.65 * (1 - open) + open * (0.06 * Math.sin(phase + 0.2));
+      computeWing(-1, 'L', angle, sweep, handAngle, handSweep);
+      computeWing(1, 'R', angle, sweep, handAngle, handSweep);
+    }
+
     basis.makeBasis(pose.forward, pose.up, pose.across);
     basis.setPosition(pose.position);
     for (const [name, list] of meshes) {
-      const tr = pose.transforms[name];
+      const tr = winging && wingTransforms[name] ? wingTransforms[name] : pose.transforms[name];
       const arr = tr == null ? null : (Array.isArray(tr) ? tr : [tr]);
       for (let i = 0; i < list.length; i++) {
         const mesh = list[i];
@@ -726,12 +832,12 @@ export async function createIsland() {
   group.add(boat);
   const birds = terns();
   group.add(birds.group);
-  let crane = null;
+  let egret = null;
   try {
-    crane = await beachCrane();
-    group.add(crane.group);
+    egret = await beachEgret();
+    group.add(egret.group);
   } catch (error) {
-    console.warn('[glb] crane load failed', error);
+    console.warn('[glb] great-egret load failed', error);
   }
   group.traverse((o) => { o.matrixAutoUpdate = true; });
 
@@ -752,7 +858,7 @@ export async function createIsland() {
         (waveHeight(x + 2, z, t) - waveHeight(x - 2, z, t)) * 0.22,
       );
       birds.update(t);
-      crane?.update(t);
+      egret?.update(t);
     },
   };
 }
