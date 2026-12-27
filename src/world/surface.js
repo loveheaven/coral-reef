@@ -146,7 +146,8 @@ export function createSurface() {
     const run = float(-5.1).sub(P.y).div(min(R.y, -0.03));
     const hit = P.xz.add(R.xz.mul(run));
     const floor = texture(reefMap, mapUV(hit)).level(clamp(run.mul(0.12), 0, 6));
-    const lit = floor.rgb.mul(vec3(0.34, 0.74, 0.86)).mul(0.7);
+    const day = uniforms.waterDay;
+    const lit = floor.rgb.mul(vec3(0.34, 0.74, 0.86)).mul(0.7).mul(day);
     const veil = float(1).sub(exp(run.mul(-0.12)));
     const mirror = mix(lit, waterColor(vec3(R.x, R.y.negate().mul(0.35), R.z)), veil);
 
@@ -192,7 +193,7 @@ export function createSurface() {
     const tinted = mix(lagoon, color('#157f86'), reefShade.mul(0.75));
     // past the reef flat the floor falls away and the sea turns navy
     const offshore = max(smoothstep(8, 19, depthHere), smoothstep(110, 330, dist));
-    const body = mix(tinted, color('#06439b'), offshore);
+    const body = mix(tinted, color('#06439b'), offshore).mul(day);
     const clear = exp(through.mul(-0.07));
     const refracted = mix(body, seen, clear.mul(float(1).sub(smoothstep(9, 18, depthHere))).mul(float(1).sub(smoothstep(25, 90, dist))));
 
@@ -200,7 +201,7 @@ export function createSurface() {
     const sparkle = pow(max(dot(nUp, H), 0), 900).mul(60).add(pow(max(dot(nUp, H), 0), 120).mul(0.5));
     const over = mix(refracted, reflected, F).add(uniforms.sunDisc.mul(sparkle));
     const aerial = float(1).sub(exp(dist.mul(-0.00048)));
-    const fromAboveBase = mix(over, color('#b9d6ee'), aerial);
+    const fromAboveBase = mix(over, color('#b9d6ee').mul(day), aerial);
 
     // ---- Stern wake of the yacht ----
     // A central turbulent trail and the two arms of the Kelvin V, in boat coordinates.
@@ -223,7 +224,7 @@ export function createSurface() {
     const wn2 = texture(detailTexture(), P.xz.mul(1.25).add(vec2(0.31, 0.7))).r;
     const foamTex = smoothstep(0.24, 0.86, wn1.mul(0.55).add(wn2.mul(0.45)));
     const wakeFoam = trail.mul(1.35).add(armFoam.mul(0.85)).mul(foamTex).mul(behind).clamp(0, 1);
-    const fromAbove = mix(fromAboveBase, color('#eef8f5'), wakeFoam.mul(0.86));
+    const fromAbove = mix(fromAboveBase, color('#eef8f5').mul(day), wakeFoam.mul(0.86));
 
     return vec4(select(below, fromBelow, fromAbove), 1);
   })();

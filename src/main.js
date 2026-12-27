@@ -30,6 +30,7 @@ import { createSwimmer, coralHeights } from './play/swimmer.js';
 import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
 import { createHud } from './ui/hud.js';
+import { createProjectIsland, TIME_PRESETS } from './world/project-island.js';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
 const loader = document.getElementById('loader');
@@ -134,9 +135,19 @@ async function main() {
   systems.push(surface);
 
   const post = createPost({
-    renderer, scene, camera, causticTexture: caustics.texture, beamSteps: quality.beamSteps, samples: quality.msaa,
+    renderer, scene, camera, causticTexture: caustics.texture, beamSteps: quality.beamSteps, samples: Number(new URLSearchParams(location.search).get('samples')) || quality.msaa,
     show: FLAGS.show,
   });
+
+  // The island from the island project (replacing the islet at 285, 120) with its time-of-day and weather systems.
+  if (status) status.textContent = 'Raising the far island…';
+  const projectIsland = await createProjectIsland({
+    renderer, scene, camera, post, lowQuality: qualityName === 'low',
+    onStatus: (msg) => { if (status) status.textContent = msg + '…'; },
+  });
+  // (the island's Sky sets scene.backgroundNode to its pure sky; the reef's background also draws the water below
+  // the waterline)
+  scene.backgroundNode = backgroundNode;
 
   const swimmer = createSwimmer({ camera, element: canvas, coralTop });
   senses.listen(swimmer);
@@ -225,7 +236,14 @@ async function main() {
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
   const aerialMatrix = new THREE.Matrix4();
-  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState });
+  // Time of day is chosen by the user (the island's clock is frozen at the chosen hour); weather rotates on its own.
+  let timePreset = 1;
+  const timeState = {
+    presets: TIME_PRESETS,
+    current: () => timePreset,
+    select: (i) => { timePreset = i; projectIsland.setHour(TIME_PRESETS[i].hour); },
+  };
+  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState, time: timeState });
 
   let baseFov = 62;
   // +/- keys scale the view: in the water a narrower FOV, in the aerial overview a shorter orbit radius.
@@ -307,12 +325,14 @@ async function main() {
       camera.quaternion.copy(swimQuaternion).slerp(aerialQuaternion, k);
     }
     visibility.update(camera, overviewMix);
+    // the far island, its weather and the time of day (also drives the reef's sky, sun and water colours)
+    projectIsland.update(dt, world.time, camera);
     snow.visible = camera.position.y < 0.05;
     senses.update(dt, world.time, camera, swimmer, turtle);
     for (const s of systems) s.update(dt, world.time, camera, visibility);
     breach.update(dt, world.time);
     audio.update(dt, world.time);
-    lights.update(camera);
+    lights.update(camera, projectIsland.env);
     // sunbeams only exist seen from under the water
     const eyeDepth = waveHeight(camera.position.x, camera.position.z, world.time) - camera.position.y;
     post.beamStrength.value = THREE.MathUtils.smoothstep(eyeDepth, 0.0, 0.6);
@@ -357,6 +377,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
+    projectIsland, timeState,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {

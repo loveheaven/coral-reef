@@ -99,7 +99,7 @@ function createTouchControls({ root, swimmer }) {
   };
 }
 
-export function createHud({ swimmer, audio, overview, anim }) {
+export function createHud({ swimmer, audio, overview, anim, time }) {
   const root = el('div', `hud${IS_TOUCH ? ' touch' : ''}`);
 
   const hint = el('div', 'hint', IS_TOUCH
@@ -156,6 +156,26 @@ export function createHud({ swimmer, audio, overview, anim }) {
     addEventListener('keydown', (e) => {
       if (e.code === 'KeyB' && !e.repeat) { e.preventDefault(); anim.toggle(); labelAnim(); }
     });
+  }
+
+  if (time) {
+    const bar = el('div', 'timebar');
+    const buttons = time.presets.map((p, i) => {
+      const b = el('button', 'chip', p.name);
+      b.type = 'button';
+      b.setAttribute('aria-label', `Time of day: ${p.name}`);
+      b.title = `${p.name} (${p.hour.toFixed(1)} h)`;
+      b.addEventListener('click', (e) => { e.stopPropagation(); time.select(i); sync(); b.blur(); });
+      bar.append(b);
+      return b;
+    });
+    const sync = () => buttons.forEach((b, i) => {
+      const on = i === time.current();
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    sync();
+    root.append(bar);
   }
 
   const touch = IS_TOUCH ? createTouchControls({ root, swimmer }) : null;

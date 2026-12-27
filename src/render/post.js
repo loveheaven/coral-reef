@@ -120,10 +120,12 @@ export function createPost({ renderer, scene, camera, causticTexture, beamSteps 
 
   const saturation = uniform(1.07);
   const contrast = uniform(1.03);
+  const lift = uniform(new THREE.Vector3(0, 0, 0));
   const graded = Fn(() => {
     const c = mapped.rgb.toVar();
     c.assign(c.sub(0.5).mul(contrast).add(0.5));
     c.assign(mix(vec3(luminance(c)), c, saturation));
+    c.assign(c.add(lift.mul(float(1).sub(c))));
     return vec4(c.max(0), 1);
   })();
 
@@ -143,6 +145,7 @@ export function createPost({ renderer, scene, camera, causticTexture, beamSteps 
     wetTime,
     saturation,
     contrast,
+    lift,
     render() {
       camera.updateMatrixWorld();
       projectionInverse.value.copy(camera.projectionMatrixInverse);

@@ -37,7 +37,34 @@ export const uniforms = {
   causticStrength: uniform(1.0),
   causticTile: uniform(4.6),
   openDir: uniform(new THREE.Vector2(-0.85, -0.53).normalize()), // toward the drop-off
+  /** daylight on the water: the island's time of day and weather dim and tint the sea */
+  waterDay: uniform(new THREE.Vector3(1, 1, 1)),
+  /** the above-water aerial haze, dimmed and tinted with the hour and the weather */
+  airHaze: uniform(new THREE.Color(0.5, 0.68, 0.86)),
 };
+
+/** the colours of the sea and the sun before the time of day and the weather tint them */
+export const WATER_BASE = {
+  lagoon: lin('#17aec6'),
+  open: lin('#0566c6'),
+  up: lin('#58d2ee'),
+  down: lin('#0b6d86'),
+};
+export const SUN_BASE = {
+  light: new THREE.Color(1.0, 0.94, 0.84).multiplyScalar(4.5),
+  disc: new THREE.Color(1.0, 0.95, 0.86),
+};
+
+/** point the underwater optics at the current key light (sun by day, moon by night) */
+export function setSunDirection(sunDir) {
+  uniforms.sunDir.value.copy(sunDir).normalize();
+  const h = new THREE.Vector2(sunDir.x, sunDir.z);
+  let sinAir = h.length();
+  if (sinAir > 0.999) { sinAir = 0.999; h.setLength(sinAir); }
+  const sinWater = sinAir / 1.333;
+  h.setLength(sinWater);
+  uniforms.sunDirWater.value.set(h.x, Math.sqrt(Math.max(0, 1 - sinWater * sinWater)), h.y).normalize();
+}
 
 let causticTexture = null;
 export function setCausticTexture(t) { causticTexture = t; }
@@ -104,9 +131,9 @@ export const viewThroughWater = Fn(([color, worldPos]) => {
   const transmit = exp(uniforms.absorb.mul(path).negate());
   const veil = float(1).sub(exp(path.mul(uniforms.haze).negate()));
   const under = color.mul(transmit).mul(float(1).sub(veil)).add(waterColor(dir).mul(veil));
-  // above water: a light blue aerial haze toward the horizon
-  const air = float(1).sub(exp(dist.mul(-0.00055)));
-  const aboveAir = mix(under, vec3(0.5, 0.68, 0.86), air.mul(select(eyeBelow, float(0), float(1))).mul(select(pointBelow, float(0), float(1))));
+  // above water: a light blue aerial haze toward the horizon (kept light enough to read the far island at ~1 km)
+  const air = float(1).sub(exp(dist.mul(-0.00030)));
+  const aboveAir = mix(under, vec3(uniforms.airHaze), air.mul(select(eyeBelow, float(0), float(1))).mul(select(pointBelow, float(0), float(1))));
   return aboveAir;
 });
 

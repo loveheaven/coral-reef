@@ -39,10 +39,12 @@ export function createLights(scene, { shadowSize = 2048 } = {}) {
   return {
     sun,
     fill,
-    update(camera) {
+    update(camera, env = null) {
       // ease between the underwater and open-air light so surfacing never pops
       const air = THREE.MathUtils.smoothstep(camera.position.y, -0.5, 0.35);
-      dir.copy(SUN_DIR_WATER).lerp(SUN_DIR, air).normalize();
+      const dirIn = env?.dir ?? SUN_DIR;
+      const dirWater = env?.dirWater ?? SUN_DIR_WATER;
+      dir.copy(dirWater).lerp(dirIn, air).normalize();
       camera.getWorldDirection(forward);
       forward.y = 0;
       forward.normalize();
@@ -55,9 +57,17 @@ export function createLights(scene, { shadowSize = 2048 } = {}) {
       sun.target.updateMatrixWorld();
       if (++frame % 2 === 0 || !lastTarget.equals(sun.target.position)) sun.shadow.needsUpdate = true;
       lastTarget.copy(sun.target.position);
-      fill.color.copy(underSky).lerp(airSky, air);
-      fill.groundColor.copy(underGround).lerp(airGround, air);
-      fill.intensity = 1.35 + (1.1 - 1.35) * air;
+      if (env) {
+        fill.color.copy(env.underSky).lerp(env.airSky, air);
+        fill.groundColor.copy(env.underGround).lerp(env.airGround, air);
+        const under = env.underFill ?? env.fillIntensity ?? 1.35;
+        const open = env.airFill ?? env.airFillIntensity ?? 1.1;
+        fill.intensity = under + (open - under) * air;
+      } else {
+        fill.color.copy(underSky).lerp(airSky, air);
+        fill.groundColor.copy(underGround).lerp(airGround, air);
+        fill.intensity = 1.35 + (1.1 - 1.35) * air;
+      }
     },
   };
 }

@@ -27,7 +27,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ISLETS = [
   { x: -270, z: -190, r: 34, seed: 9 },
   { x: -150, z: 260, r: 46, seed: 23 },
-  { x: 285, z: 120, r: 30, seed: 41 },
+  // (the islet at 285, 120 is replaced by the island-project island, see world/project-island.js)
 ];
 
 function coastline(a, isle = ISLAND) {
