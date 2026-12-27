@@ -17,7 +17,6 @@ export const VIEW_RANGE = Object.freeze({
   turtleAbove: 65,
   fish: 45,
   fishAbove: 40,
-  fishOverview: 500,
   school: 48,
   schoolAbove: 30,
   schoolCompute: 60,

@@ -557,12 +557,11 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
       ctx.camera = camera;
       if (senses) ctx.player = senses.player;
       else none.position.copy(camera.position);
-      // From the aerial overview the whole reef is far away: widen the cull
-      // range so fish stay visible instead of popping off, and always keep
-      // the sharks (the reef one and the shallow blacktips by the island).
-      const high = view ? view.overviewMix > 0.5 : camera.position.y > 12;
+      // Above water (including the aerial overview) fish use the same 40 m
+      // range; underwater they use 45 m. Sharks stay visible/active because
+      // their positions feed the predator sense used by nearby fish.
       const above = view ? view.aboveWater : camera.position.y > -1.6;
-      const range = high ? VIEW_RANGE.fishOverview : above ? VIEW_RANGE.fishAbove : VIEW_RANGE.fish;
+      const range = above ? VIEW_RANGE.fishAbove : VIEW_RANGE.fish;
       for (const f of fishes) {
         const keep = f.species === 'shark';
         const far = view
