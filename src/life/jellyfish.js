@@ -446,7 +446,6 @@ export function createJellyfish() {
     [-25.5, -3.2, -26.0, 0.95, 0],
     [-13.5, -3.6, -29.5, 0.60, 0],
     [-20.0, -4.0, -23.0, 1.25, Math.PI / 4],
-    [-27.0, -3.7, -19.5, 0.50, 0],
   ];
   const jellies = spots.map(([x, y, z, s, tilt], i) => {
     const scale = 0.016 * s;
