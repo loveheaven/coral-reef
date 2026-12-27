@@ -1,7 +1,8 @@
 // Sasha's stroll along the beach, one repeating loop of the clips embedded in her GLB:
 //   idle beside the loungers -> walk into the shallows -> run and dive -> swim a lap ->
-//   push herself up from the water facing the parasol -> walk to the parasol ->
-//   turn to the sea -> stand to sit -> rub her arms -> sit to stand -> walk back -> idle.
+//   push herself up from the water facing the parasol -> walk to the lounger under the
+//   parasol -> turn to the sea -> sit on the lounger -> rub her arms -> stand up ->
+//   walk back to her idle spot -> idle again.
 // Everything is driven from world time (so culling, pausing or an underwater camera never
 // desynchronise it): a timetable of states, each with its own clip, duration and placement.
 import * as THREE from 'three/webgpu';
@@ -10,7 +11,7 @@ import { waveHeight } from './waves.js';
 
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const lerpAngle = (a, b, f) => {
-  let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  const d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
   return a + d * f;
 };
 
@@ -29,6 +30,10 @@ export function createSashaChoreography(gltf, person) {
   const outX = Math.cos(S.a), outZ = Math.sin(S.a);
   const tanX = -Math.sin(S.a), tanZ = Math.cos(S.a);
   const xz = (u, w) => [S.x + tanX * u + outX * w, S.z + tanZ * u + outZ * w];
+  const uwOf = (wx, wz) => {
+    const dx = wx - S.x, dz = wz - S.z;
+    return { u: dx * tanX + dz * tanZ, w: dx * outX + dz * outZ };
+  };
   const yawUW = (du, dw) => Math.atan2(tanX * du + outX * dw, tanZ * du + outZ * dw);
   const YAW_SEA = Math.atan2(outX, outZ);
 
@@ -44,8 +49,34 @@ export function createSashaChoreography(gltf, person) {
   const P0 = { u: 2.5, w: 0.2 };       // her idle spot beside the loungers
   const W0 = { u: 2.5, w: 1.7 };       // where she runs into the water
   const E = { u: 1.2, w: 2.5 };        // where she climbs out, facing the parasol
-  const U = { u: 1.25, w: -0.15 };     // standing spot beside the parasol
   const UMB = { u: 0, w: -0.7 };
+
+  // The lounger under the parasol (beachLounger() in island.js): seat top y = 0.395, the two
+  // loungers at local x = +-0.64, z from -0.22 (head) to 0.94 (foot). Same terrain basis.
+  const e = 0.35;
+  const nX = islandGroundAt(S.x - e, S.z) - islandGroundAt(S.x + e, S.z);
+  const nZ = islandGroundAt(S.x, S.z - e) - islandGroundAt(S.x, S.z + e);
+  const nL = Math.hypot(nX, 2 * e, nZ);
+  const NX = nX / nL, NY = 2 * e / nL, NZ = nZ / nL;
+  const dON = outX * NX + outZ * NZ;
+  const f0x = outX - NX * dON, f0y = -NY * dON, f0z = outZ - NZ * dON;
+  const fLen = Math.hypot(f0x, f0y, f0z);
+  const FX = f0x / fLen, FY = f0y / fLen, FZ = f0z / fLen;
+  const RX = NY * FZ - NZ * FY, RY = NZ * FX - NX * FZ, RZ = NX * FY - NY * FX;
+  const GY = islandGroundAt(S.x, S.z);
+  const lounger = (lx, ly, lz) => [
+    S.x + RX * lx + NX * ly + FX * lz,
+    GY + RY * lx + NY * ly + FY * lz,
+    S.z + RZ * lx + NZ * ly + FZ * lz,
+  ];
+  const LOU_X = -0.64;      // the lounger on Sasha's (+u) side of the parasol
+  const SIT_Z = 0.72;       // hips near the foot end so the legs clear the frame
+  const SIT_YAW = Math.atan2(FX, FZ);
+  const facingX = Math.sin(SIT_YAW), facingZ = Math.cos(SIT_YAW);
+  const sitHip = lounger(LOU_X, 0.485, SIT_Z);   // hips 9 cm above the cushion top
+  // hip heights of the sitting clips (model units): Stand To Sit end 0.31, Rubbing 0.38,
+  // Sit To Stand start 0.32 and end 0.56. Place each state so the hips land on the seat.
+  const holderYAtHip = (hipLocal) => sitHip[1] - hipLocal * k;
 
   // Swim lap: starts where the dive lands, loops out in the lagoon and ends at the shore.
   const swimStart = { u: W0.u, w: W0.w + DIVE_FWD };
@@ -112,31 +143,51 @@ export function createSashaChoreography(gltf, person) {
   const yawUmbrella = yawUW(UMB.u - E.u, UMB.w - E.w);
   add('Push up to Getting Up', clipDur('Push up to Getting Up'), () => ({ x: Ex, z: Ez, y: Ey, yaw: yawUmbrella }), { loop: false });
 
-  // 6. walk up the beach to the parasol, then 7. turn to face the sea
+  // 6. walk up the beach to the lounger (the standing spot is 0.383 m in front of the seat),
+  //    then 7. turn to face the sea
   const afterPush = { u: E.u - fdu * PUSH_BACK, w: E.w - fdw * PUSH_BACK };
-  const walk2Yaw = addWalk(afterPush, U);
-  const [Ux, Uz] = xz(U.u, U.w);
-  const Uy = islandGroundAt(Ux, Uz);
-  add('Idle', 0.8, (t) => {
-    const yaw = lerpAngle(walk2Yaw, YAW_SEA, smooth(t / 0.8));
-    return { x: Ux, z: Uz, y: Uy, yaw };
-  });
+  const stsPt = uwOf(sitHip[0] + facingX * SIT_BACK, sitHip[2] + facingZ * SIT_BACK); // holder for Stand To Sit
+  const [stsX, stsZ] = xz(stsPt.u, stsPt.w);
+  const standY = islandGroundAt(stsX, stsZ);
+  const walk2Yaw = addWalk(afterPush, stsPt);
+  add('Idle', 0.8, (t) => ({
+    x: stsX, z: stsZ, y: standY,
+    yaw: lerpAngle(walk2Yaw, SIT_YAW, smooth(t / 0.8)),
+  }));
 
-  // 8. stand to sit, 9. sit and rub her arms, 10. sit to stand
-  const seat = { u: U.u, w: U.w - SIT_BACK };
-  const [Sx, Sz] = xz(seat.u, seat.w);
-  const SITY = 0.5 * (Uy + islandGroundAt(Sx, Sz));
-  add('Stand To Sit', clipDur('Stand To Sit'), () => ({ x: Ux, z: Uz, y: SITY, yaw: YAW_SEA }), { loop: false });
-  add('Sitting Rubbing Arm', 8, () => ({ x: Sx, z: Sz, y: SITY, yaw: YAW_SEA }));
-  add('Sit To Stand', clipDur('Sit To Stand'), () => ({ x: Sx, z: Sz, y: SITY, yaw: YAW_SEA }), { loop: false });
+  // 8. stand to sit onto the lounger (lift the holder while she sits so the hips land on the seat)
+  const stsDur = clipDur('Stand To Sit');
+  add('Stand To Sit', stsDur, (t) => ({
+    x: stsX, z: stsZ,
+    y: standY + (holderYAtHip(0.31) - standY) * smooth(t / stsDur),
+    yaw: SIT_YAW,
+  }), { loop: false });
+
+  // 9. sit on the lounger and rub her arms; 10. stand up again
+  const rubPt = uwOf(sitHip[0] + facingX * 0.046, sitHip[2] + facingZ * 0.046); // holder for the seated clips
+  const [rubX, rubZ] = xz(rubPt.u, rubPt.w);
+  add('Sitting Rubbing Arm', 8, () => ({
+    x: rubX, z: rubZ, y: holderYAtHip(0.38), yaw: SIT_YAW,
+  }));
+  const s2sDur = clipDur('Sit To Stand');
+  const afterStand = uwOf(sitHip[0] + facingX * 0.383, sitHip[2] + facingZ * 0.383); // where she ends up standing
+  const [asX, asZ] = xz(afterStand.u, afterStand.w);
+  const afterStandY = islandGroundAt(asX, asZ);
+  add('Sit To Stand', s2sDur, (t) => ({
+    x: rubX, z: rubZ,
+    y: holderYAtHip(0.32) + (afterStandY - holderYAtHip(0.32)) * smooth(t / s2sDur),
+    yaw: SIT_YAW,
+  }), { loop: false });
 
   // 11. walk back to the idle spot, 12. turn to the sea (and into the idle again)
-  const afterStand = { u: seat.u, w: seat.w + 0.337 };
-  const walk3Yaw = addWalk(afterStand, P0);
-  add('Idle', 0.8, (t) => {
-    const yaw = lerpAngle(walk3Yaw, YAW_SEA, smooth(t / 0.8));
-    return { x: P0x, z: P0z, y: P0y, yaw };
-  });
+  const dx3 = P0x - asX, dz3 = P0z - asZ;
+  const l3 = Math.hypot(dx3, dz3);
+  const walk3Start = uwOf(asX + (dx3 / l3) * 0.046, asZ + (dz3 / l3) * 0.046);
+  const walk3Yaw = addWalk(walk3Start, P0);
+  add('Idle', 0.8, (t) => ({
+    x: P0x, z: P0z, y: P0y,
+    yaw: lerpAngle(walk3Yaw, YAW_SEA, smooth(t / 0.8)),
+  }));
 
   let clock0 = null, index = -1, active = null;
   function update(time) {
