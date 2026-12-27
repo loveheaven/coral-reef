@@ -558,22 +558,21 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
       if (senses) ctx.player = senses.player;
       else none.position.copy(camera.position);
       // Above water (including the aerial overview) fish use the same 40 m
-      // range; underwater they use 45 m. Sharks stay visible/active because
-      // their positions feed the predator sense used by nearby fish.
+      // range; underwater they use 45 m. Only the reef shark keeps simulating
+      // off-screen so senses.predator stays live for nearby fish.
       const above = view ? view.aboveWater : camera.position.y > -1.6;
       const range = above ? VIEW_RANGE.fishAbove : VIEW_RANGE.fish;
       for (const f of fishes) {
-        const keep = f.species === 'shark';
         const far = view
           ? !view.visible(f.mesh.position, range, { radius: f.size * 2 })
           : f.mesh.position.distanceToSquared(camera.position) > range * range;
-        f.mesh.visible = !far || keep;
-        if (far && !keep) continue;
+        f.mesh.visible = !far;
+        if (far && f !== shark) continue;
         if (!react(f, dt, ctx)) f.think(f, dt, ctx);
         // helpers above write into shared scratch vectors, so nothing may hold on to one across fish
       }
       crowd(dt, ctx.player);
-      for (const f of fishes) if (f.mesh.visible || f.species === 'shark') move(f, dt);
+      for (const f of fishes) if (f.mesh.visible || f === shark) move(f, dt);
       if (senses) {
         senses.predator.position.copy(shark.mesh.position);
         senses.predator.course.copy(shark.velocity).normalize();
