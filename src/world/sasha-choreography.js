@@ -78,11 +78,22 @@ export function createSashaChoreography(gltf, person) {
   // Sit To Stand start 0.32 and end 0.56. Place each state so the hips land on the seat.
   const holderYAtHip = (hipLocal) => sitHip[1] - hipLocal * k;
 
-  // Swim lap: starts where the dive lands, loops out in the lagoon and ends at the shore.
+  // Direction from the shore point to the parasol (she gets up facing that way).
+  const duel = Math.hypot(UMB.u - E.u, UMB.w - E.w);
+  const fdu = (UMB.u - E.u) / duel, fdw = (UMB.w - E.w) / duel;
+  const yawUmbrella = yawUW(UMB.u - E.u, UMB.w - E.w);
+
+  // Swim lap: starts where the dive lands and keeps going out along the dive heading for
+  // a stretch, then loops round the lagoon and comes in to the shore heading straight at
+  // the parasol — so both the dive->swim and the swim->push-up hand-offs share a heading
+  // and a place with the neighbouring clip.
   const swimStart = { u: W0.u, w: W0.w + DIVE_FWD };
+  const app1 = [E.u - fdu * 2.6, E.w - fdw * 2.6];   // approach line, further out
+  const app2 = [E.u - fdu * 1.3, E.w - fdw * 1.3];   // approach line, near the shore
   const swimPts = [
-    [swimStart.u, swimStart.w], [3.5, 6.2], [2.9, 7.5], [1.2, 7.9], [-0.6, 7.3],
-    [-1.8, 6.0], [-1.9, 4.5], [-1.0, 3.5], [0.2, 3.1], [0.9, 2.95], [E.u, E.w],
+    [swimStart.u, swimStart.w], [swimStart.u, swimStart.w + 1.38],
+    [1.9, 7.6], [0.7, 7.8], [-0.7, 7.4],
+    [-1.5, 6.3], [-1.4, 5.0], [-0.6, 4.5], [0.5, 4.5], [1.4, 4.9], app1, app2, [E.u, E.w],
   ].map(([u, w]) => { const [x, z] = xz(u, w); return new THREE.Vector3(x, 0, z); });
   const swimCurve = new THREE.CatmullRomCurve3(swimPts, false, 'centripetal');
   const swimDur = swimCurve.getLength() / SWIM_SPEED;
@@ -151,9 +162,6 @@ export function createSashaChoreography(gltf, person) {
   // 5. push up from the water, facing the parasol
   const [Ex, Ez] = xz(E.u, E.w);
   const Ey = islandGroundAt(Ex, Ez);
-  const duel = Math.hypot(UMB.u - E.u, UMB.w - E.w);
-  const fdu = (UMB.u - E.u) / duel, fdw = (UMB.w - E.w) / duel;
-  const yawUmbrella = yawUW(UMB.u - E.u, UMB.w - E.w);
   add('Push up to Getting Up', clipDur('Push up to Getting Up'), () => ({ x: Ex, z: Ez, y: Ey, yaw: yawUmbrella }), { loop: false });
 
   // 6. walk up the beach to the lounger (the standing spot is 0.383 m in front of the seat),

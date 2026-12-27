@@ -223,14 +223,11 @@ export async function createGlbPeople(yacht) {
   const WALK_START = 2.2;
   let walkRadius = 50;
   let walkerShown = false, walkerAcc = 0, russianShown = false, russianAcc = 0;
-  let sashaFar = true;
   return {
     group,
     update(dt, time, camera, view) {
       const cam = view?.camera?.position ?? camera?.position;
       const above = view ? view.aboveWater : (!cam || cam.y > -1.6);
-      // Far away (even underwater) counts as having left the beach for the next arrival.
-      if (sasha && cam && (cam.x - spot.x) ** 2 + (cam.z - spot.z) ** 2 > 55 * 55) sashaFar = true;
       if (above) {
         for (const record of surfaceHolders) {
           record.holder.getWorldPosition(farScratch);
@@ -261,13 +258,7 @@ export async function createGlbPeople(yacht) {
         for (const p of surfaceParts) {
           if (p.action && p.holder.visible && p.holder !== walker?.holder) p.mixer.update(dt);
         }
-        if (sasha) {
-          // Restart her routine from the idle when the swimmer comes back to the beach, so
-          // arriving always catches her at the loungers instead of somewhere mid-lap.
-          const near = cam ? (cam.x - spot.x) ** 2 + (cam.z - spot.z) ** 2 : Infinity;
-          if (near < 30 * 30 && sashaFar) { sasha.restart(time); sashaFar = false; }
-          sasha.update(time);
-        }
+        if (sasha) sasha.update(time);
       } else {
         for (const { holder } of surfaceHolders) holder.visible = false;
         walkerShown = false;
