@@ -563,9 +563,12 @@ export function createIndividuals({ anemoneHomes, colonies, senses = null, coral
       const above = view ? view.aboveWater : camera.position.y > -1.6;
       const range = above ? VIEW_RANGE.fishAbove : VIEW_RANGE.fish;
       for (const f of fishes) {
+        const r = f.species === 'shark'
+          ? (above ? VIEW_RANGE.sharkAbove : VIEW_RANGE.shark)
+          : range;
         const far = view
-          ? !view.visible(f.mesh.position, range, { radius: f.size * 2 })
-          : f.mesh.position.distanceToSquared(camera.position) > range * range;
+          ? !view.visible(f.mesh.position, r, { radius: f.size * 2 })
+          : f.mesh.position.distanceToSquared(camera.position) > r * r;
         f.mesh.visible = !far;
         if (far && f !== shark) continue;
         if (!react(f, dt, ctx)) f.think(f, dt, ctx);
