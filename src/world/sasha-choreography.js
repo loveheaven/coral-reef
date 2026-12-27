@@ -118,10 +118,22 @@ export function createSashaChoreography(gltf, person) {
   // 2. walk down the beach into the shallows
   addWalk(P0, W0);
 
-  // 3. run and dive — the clip carries her forward and under water
+  // 3. run and dive — the clip carries her forward and under water. Its own drop is
+  // steeper than the beach slope, so the last stretch would bury her in the seabed:
+  // lift the holder during the entry (from 0.82 of the clip) to keep her just above it.
   const [W0x, W0z] = xz(W0.u, W0.w);
   const W0y = islandGroundAt(W0x, W0z);
-  add('Run To Dive', clipDur('Run To Dive'), () => ({ x: W0x, z: W0z, y: W0y, yaw: YAW_SEA }), { loop: false });
+  const DIVE_LIFT = 0.8;
+  const DIVE_RISE_AT = 0.82;
+  const diveDur = clipDur('Run To Dive');
+  // Keep the dive in place (comp) and move the holder along the facing instead, exactly
+  // like Walk and Swimming — so the cross-fade into Swimming shares the same frame.
+  add('Run To Dive', diveDur, (t) => {
+    const f = Math.min(1, t / diveDur);
+    const lift = DIVE_LIFT * Math.min(1, Math.max(0, (f - DIVE_RISE_AT) / (1 - DIVE_RISE_AT)));
+    const dz = DIVE_FWD * f;
+    return { x: W0x + outX * dz, z: W0z + outZ * dz, y: W0y + lift, yaw: YAW_SEA };
+  }, { loop: false, comp: true });
 
   // 4. swim the lap
   const swimPos = new THREE.Vector3(), swimAhead = new THREE.Vector3();
@@ -131,7 +143,8 @@ export function createSashaChoreography(gltf, person) {
     swimCurve.getPointAt(Math.min(1, s + 0.004), swimAhead);
     const yaw = Math.atan2(swimAhead.x - swimPos.x, swimAhead.z - swimPos.z);
     const rise = 1 - smooth(t / 1.2);
-    const y = SWIM_FLOAT + waveHeight(swimPos.x, swimPos.z, time) * 0.6 - 0.45 * rise;
+    // start at the depth the lifted dive ends at (body centre matches), then rise to float
+    const y = SWIM_FLOAT + waveHeight(swimPos.x, swimPos.z, time) * 0.6 - 0.105 * rise;
     return { x: swimPos.x, z: swimPos.z, y, yaw };
   }, { comp: true });
 
@@ -189,9 +202,13 @@ export function createSashaChoreography(gltf, person) {
     yaw: lerpAngle(walk3Yaw, YAW_SEA, smooth(t / 0.8)),
   }));
 
-  let clock0 = null, index = -1, active = null;
+  const FADE = 0.25;   // cross-fade between the clips of two consecutive states
+  let clock0 = null, index = -1, active = null, fading = null, fadeT = 0, lastTime = 0;
+  let lastPose = null, prevPose = null;
   function update(time) {
-    if (clock0 === null) clock0 = time;
+    if (clock0 === null) { clock0 = time; lastTime = time; }
+    const dt = Math.min(0.1, Math.max(0, time - lastTime));
+    lastTime = time;
     let t = (time - clock0) % total;
     if (t < 0) t += total;
     let i = 0;
@@ -199,8 +216,9 @@ export function createSashaChoreography(gltf, person) {
     const st = states[i];
     const lt = t - st.start;
     if (i !== index) {
+      if (active) { fading = active; prevPose = lastPose; }   // outgoing clip stays for the blend
+      fadeT = 0;
       index = i;
-      if (active) active.stop();
       const a = actions.get(st.clip);
       if (!a) throw new Error('Missing Sasha clip: ' + st.clip);
       a.reset();
@@ -209,10 +227,37 @@ export function createSashaChoreography(gltf, person) {
       a.play();
       active = a;
     }
-    const pose = st.pose(lt, time);
+    const pure = st.pose(lt, time);
+    let pose = pure;
     const dur = active.getClip().duration;
     const ct = st.loop ? (st.offset + lt) % dur : Math.min(lt, dur);
-    mixer.setTime(ct);
+    // Drive the actions by hand: pause them and set their times, so the outgoing action
+    // can hold its last pose while the incoming one blends in over FADE seconds. The
+    // holder transform blends the same way (the two clips sit at different heights
+    // relative to it, so the body stays put while the poses cross over).
+    active.enabled = true;
+    active.paused = true;
+    active.time = ct;
+    if (fading && fading !== active) {
+      fadeT += dt;
+      const w = Math.min(1, fadeT / FADE);
+      fading.enabled = true;
+      fading.paused = true;
+      fading.weight = 1 - w;
+      active.weight = w;
+      if (prevPose) {
+        pose = {
+          x: prevPose.x + (pure.x - prevPose.x) * w,
+          y: prevPose.y + (pure.y - prevPose.y) * w,
+          z: prevPose.z + (pure.z - prevPose.z) * w,
+          yaw: lerpAngle(prevPose.yaw, pure.yaw, w),
+        };
+      }
+      if (w >= 1) { fading.stop(); fading.weight = 0; fading = null; }
+    } else {
+      active.weight = 1;
+    }
+    mixer.update(0);
     if (st.comp) {
       inner.position.x = baseX - rig.position.x;
       inner.position.z = baseZ - rig.position.z;
@@ -222,7 +267,13 @@ export function createSashaChoreography(gltf, person) {
     }
     holder.position.set(pose.x, pose.y, pose.z);
     holder.rotation.y = pose.yaw;
+    lastPose = pose;
   }
-  function restart(time) { clock0 = time; index = -1; }
+  function restart(time) {
+    clock0 = time; index = -1; lastTime = time;
+    if (active) active.stop();
+    if (fading) fading.stop();
+    active = null; fading = null; lastPose = null; prevPose = null;
+  }
   return { update, restart, duration: total };
 }

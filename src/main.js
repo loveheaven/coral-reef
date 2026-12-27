@@ -331,24 +331,12 @@ async function main() {
 
   let causticStamp = -Infinity;
   let last = performance.now();
-  let slowFrames = 0, frameWarmup = 0;
-  const MIN_RENDER_SCALE = 0.55;
+  // Resolution stays at the full pixel budget: no dynamic down-scaling on slow frames
+  // (the aerial overview is heavy and must keep its sharpness).
   renderer.setAnimationLoop((now) => {
-    const frameDt = Math.max(0, (now - last) / 1000);
-    const rawDt = Math.min(0.05, frameDt);
+    const rawDt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     if (!world.frozen) tick(rawDt * world.timeScale, rawDt);
-    if (!document.hidden && !world.frozen && frameDt > 0 && frameDt < 0.5) {
-      if (++frameWarmup > 60) {
-        if (frameDt > 0.03) slowFrames++;
-        else slowFrames = Math.max(0, slowFrames - 2);
-        if (slowFrames >= 30 && renderScale > MIN_RENDER_SCALE) {
-          renderScale = Math.max(MIN_RENDER_SCALE, renderScale * 0.85);
-          slowFrames = 0;
-          applyScale();
-        }
-      }
-    }
   });
 
   let framesShown = 0;
