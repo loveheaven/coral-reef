@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 
 export const VIEW_ANGULAR = Object.freeze({
   // Hide when an object is smaller than this fraction of the viewport height.
-  surface: 0.004,
+  surface: 0.006,
   // Full-rate animation update while it projects larger than this fraction.
   near: 0.02,
 });
