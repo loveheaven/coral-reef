@@ -223,5 +223,6 @@ export function createSashaChoreography(gltf, person) {
     holder.position.set(pose.x, pose.y, pose.z);
     holder.rotation.y = pose.yaw;
   }
-  return { update, duration: total };
+  function restart(time) { clock0 = time; index = -1; }
+  return { update, restart, duration: total };
 }
