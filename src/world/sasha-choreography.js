@@ -49,12 +49,11 @@ export function createSashaChoreography(gltf, person) {
   const PUSH_BACK = 0.35 * k;    // Push up to Getting Up ends 0.35 m behind where it starts
   const SIT_BACK = 0.25 * k;     // Stand To Sit slides back 0.25 m
   const SWIM_SPEED = 0.8;        // pace of the lap
-  const SWIM_FLOAT = -0.52;      // holder height that puts the swimming body at the surface
+  const SWIM_FLOAT = -0.64;      // 12 cm deeper: back rests in the water rather than above it
 
   const P0 = { u: 2.5, w: 0.2 };       // her idle spot beside the loungers
   const W0 = { u: 2.5, w: 1.7 };       // where she runs into the water
-  const E = { u: 1.2, w: 2.5 };        // where she climbs out, facing the parasol
-  const UMB = { u: 0, w: -0.7 };
+  const E = { u: -1.2, w: 3.6 };       // returning side's shallows (before the raised sandbank)
 
   // The lounger under the parasol (beachLounger() in island.js): seat top y = 0.395, the two
   // loungers at local x = +-0.64, z from -0.22 (head) to 0.94 (foot). Same terrain basis.
@@ -83,22 +82,22 @@ export function createSashaChoreography(gltf, person) {
   // Sit To Stand start 0.32 and end 0.56. Place each state so the hips land on the seat.
   const holderYAtHip = (hipLocal) => sitHip[1] - hipLocal * k;
 
-  // Direction from the shore point to the parasol (she gets up facing that way).
-  const duel = Math.hypot(UMB.u - E.u, UMB.w - E.w);
-  const fdu = (UMB.u - E.u) / duel, fdw = (UMB.w - E.w) / duel;
-  const yawUmbrella = yawUW(UMB.u - E.u, UMB.w - E.w);
+  // Continue straight toward shore into the get-up. Walking to the lounger happens
+  // afterwards: steering the swim toward the parasol introduced a tight extra hook.
+  const fdu = 0, fdw = -1;
+  const exitYaw = yawUW(fdu, fdw);
 
   // Swim lap: starts where the dive lands and keeps going out along the dive heading for
-  // a stretch, then loops round the lagoon and comes in to the shore heading straight at
-  // the parasol — so both the dive->swim and the swim->push-up hand-offs share a heading
+  // a stretch, then loops round the lagoon and comes straight in on the returning side
+  // of the lap — both the dive->swim and the swim->push-up hand-offs share a heading
   // and a place with the neighbouring clip.
   const swimStart = { u: W0.u, w: W0.w + DIVE_FWD };
-  const app1 = [E.u - fdu * 2.6, E.w - fdw * 2.6];   // approach line, further out
-  const app2 = [E.u - fdu * 1.3, E.w - fdw * 1.3];   // approach line, near the shore
+  const app1 = [E.u - fdu * 1.8, E.w - fdw * 1.8];   // approach line, further out
+  const app2 = [E.u - fdu * 0.9, E.w - fdw * 0.9];   // approach line, near the shore
   const swimPts = [
     [swimStart.u, swimStart.w], [swimStart.u, swimStart.w + 1.38],
     [1.9, 7.6], [0.7, 7.8], [-0.7, 7.4],
-    [-1.5, 6.3], [-1.4, 5.0], [-0.6, 4.5], [0.5, 4.5], [1.4, 4.9], app1, app2, [E.u, E.w],
+    [-1.5, 6.3], app1, app2, [E.u, E.w],
   ].map(([u, w]) => { const [x, z] = xz(u, w); return new THREE.Vector3(x, 0, z); });
   const swimCurve = new THREE.CatmullRomCurve3(swimPts, false, 'centripetal');
   const swimDur = swimCurve.getLength() / SWIM_SPEED;
@@ -152,22 +151,23 @@ export function createSashaChoreography(gltf, person) {
   }, { loop: false, comp: true });
 
   // 4. swim the lap
-  const swimPos = new THREE.Vector3(), swimAhead = new THREE.Vector3();
+  const swimPos = new THREE.Vector3(), swimTangent = new THREE.Vector3();
   add('Swimming', swimDur, (t, time) => {
     const s = Math.min(1, t / swimDur);
     swimCurve.getPointAt(s, swimPos);
-    swimCurve.getPointAt(Math.min(1, s + 0.004), swimAhead);
-    const yaw = Math.atan2(swimAhead.x - swimPos.x, swimAhead.z - swimPos.z);
+    // A tangent remains defined at s=1, unlike a clamped look-ahead (zero vector).
+    swimCurve.getTangentAt(s, swimTangent);
+    const yaw = Math.atan2(swimTangent.x, swimTangent.z);
     const rise = 1 - smooth(t / 1.2);
-    // start at the depth the lifted dive ends at (body centre matches), then rise to float
-    const y = SWIM_FLOAT + waveHeight(swimPos.x, swimPos.z, time) * 0.6 - 0.105 * rise;
+    // Preserve the dive hand-off height, then settle into the slightly deeper swim.
+    const y = SWIM_FLOAT + waveHeight(swimPos.x, swimPos.z, time) * 0.6 + (-0.625 - SWIM_FLOAT) * rise;
     return { x: swimPos.x, z: swimPos.z, y, yaw };
   }, { comp: true });
 
-  // 5. push up from the water, facing the parasol
+  // 5. push up right at the swim endpoint, retaining its shoreward heading
   const [Ex, Ez] = xz(E.u, E.w);
   const Ey = islandGroundAt(Ex, Ez);
-  add('Push up to Getting Up', clipDur('Push up to Getting Up'), () => ({ x: Ex, z: Ez, y: Ey, yaw: yawUmbrella }), { loop: false });
+  add('Push up to Getting Up', clipDur('Push up to Getting Up'), () => ({ x: Ex, z: Ez, y: Ey, yaw: exitYaw }), { loop: false });
 
   // 6. walk up the beach to the lounger (the standing spot is 0.383 m in front of the seat),
   //    then 7. turn to face the sea

@@ -254,11 +254,12 @@ export function skyColorNode(withSun: boolean) {
     const dy = max(dir.y, 0.008);
     const t0 = max(base.sub(camY).div(dy), 0);
     const t1 = min(base.add(depth).sub(camY).div(dy), t0.add(11000));
-    const STEPS = withSun ? Math.round(Q.cloudSteps * 1.5) : 9;
+    // This host has no TAA. More samples and stationary per-pixel stratification
+    // avoid the coherent slab contours left by a constant half-step offset.
+    const STEPS = withSun ? Math.max(32, Math.round(Q.cloudSteps * 3)) : 16;
     const dt = t1.sub(t0).div(STEPS);
-    // interleaved gradient noise stepped every frame (Jimenez's 5.588 offset) so TAA averages the slices away
-    void interleavedGradientNoise; void screenCoordinate;
-    const jitter = float(0.5); // (coral-reef has no temporal AA: no per-frame jitter)
+    // Spatial only: do not advance clouds.frame here (that would sparkle without TAA).
+    const jitter = interleavedGradientNoise(screenCoordinate.xy);
     const T = float(1).toVar();
     const Lc = vec3(0).toVar();
     const l = normalize(clouds.lightDir);
@@ -315,9 +316,8 @@ export function skyColorNode(withSun: boolean) {
         const drift = wetness.windDir.mul(wetness.wind.mul(8).div(9.5));
         const Tr = float(1).toVar();
         const acc = float(0).toVar();
-        // geometric steps from 1.4 km to ~19 km, each sample jittered within its step (per pixel and frame, which the
-        // temporal AA averages) so the steps never show as rings; the curtain fades in below the base, not at a line
-        const jit = float(0.5);
+        // Stationary spatial jitter also breaks up concentric rain-shaft slices.
+        const jit = interleavedGradientNoise(screenCoordinate.xy.add(37.2));
         Loop(10, ({ i }: { i: N }) => {
           const ta = float(1400).mul(pow(float(1.3), float(i)));
           const tb = ta.mul(1.3);
