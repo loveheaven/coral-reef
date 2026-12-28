@@ -66,6 +66,7 @@ export function createPost({ renderer, scene, camera, causticTexture, beamSteps 
   // Water on the lens just after surfacing: a sheet draining downward, then a few drops that slide and dry.
   const wetness = uniform(0);
   const wetTime = uniform(10);
+  const flash = uniform(0);
   const slopeTex = detailSlopeTexture();
   const lens = Fn(() => {
     const p = uv();
@@ -111,7 +112,7 @@ export function createPost({ renderer, scene, camera, causticTexture, beamSteps 
     b = b.div(16);
     const base = color.sample(st);
     const light = vec3(0.55, 0.93, 0.95).mul(b).mul(0.13).mul(beamStrength);
-    return vec4(base.rgb.add(light).mul(float(1).sub(water.w.mul(0.22))).add(water.z), base.a);
+    return vec4(base.rgb.add(light).mul(float(1).sub(water.w.mul(0.22))).add(water.z).mul(float(1).add(flash)), base.a);
   })();
 
   const lit = rtt(composite);
@@ -146,6 +147,7 @@ export function createPost({ renderer, scene, camera, causticTexture, beamSteps 
     saturation,
     contrast,
     lift,
+    flash,
     render() {
       camera.updateMatrixWorld();
       projectionInverse.value.copy(camera.projectionMatrixInverse);

@@ -1,5 +1,9 @@
 // The calm lagoon swell, once for the GPU and once for the CPU (buoyancy, the waterline, splashes).
 import { Fn, float, vec2, vec3, sin, cos, dot } from 'three/tsl';
+import { oceanU } from '../island/water/Ocean.ts';
+
+/** how much a full storm (oceanU.storm = 1) raises the swell */
+const STORM_AMP = 1.6;
 
 const G = 9.81;
 const W = [
@@ -17,7 +21,7 @@ const W = [
 export function waveHeight(x, z, t) {
   let h = 0;
   for (const w of W) h += w.amp * Math.sin((x * w.x + z * w.z) * w.k + t * w.w + w.p);
-  return h;
+  return h * (1 + STORM_AMP * Number(oceanU.storm.value || 0));
 }
 
 /** Height only. xz: vec2, t: float. */
@@ -26,7 +30,7 @@ export const waveHeightNode = Fn(([xz, t]) => {
   for (const w of W) {
     h = h.add(sin(dot(xz, vec2(w.x, w.z)).mul(w.k).add(t.mul(w.w)).add(w.p)).mul(w.amp));
   }
-  return h;
+  return h.mul(float(1).add(oceanU.storm.mul(STORM_AMP)));
 });
 
 /** vec3(height, dh/dx, dh/dz). */
@@ -39,5 +43,6 @@ export const waveNode = Fn(([xz, t]) => {
     dx = dx.add(c.mul(w.x));
     dz = dz.add(c.mul(w.z));
   }
-  return vec3(h, dx, dz);
+  // (steeper chop too in a squall: amplitude and slopes grow together)
+  return vec3(h, dx, dz).mul(float(1).add(oceanU.storm.mul(STORM_AMP)));
 });

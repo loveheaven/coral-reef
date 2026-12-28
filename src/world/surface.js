@@ -7,6 +7,7 @@ import {
   Fn, float, vec2, vec3, vec4, texture, uniform, positionLocal, positionWorld, cameraPosition, screenUV,
   viewportSharedTexture, viewportDepthTexture, perspectiveDepthToViewZ, positionView, cameraNear, cameraFar,
   normalize, dot, max, min, mix, smoothstep, pow, reflect, refract, length, exp, select, color, clamp, fract,
+  floor, hash, sin, abs,
 } from 'three/tsl';
 import { uniforms, waterColor } from '../render/optics.js';
 import { makeRippleTexture } from '../render/textures.js';
@@ -15,12 +16,34 @@ import { skyColor } from './sky.js';
 import { seabed, reefness } from './layout.js';
 import { fbm2 } from '../core/noise.js';
 import { detailTexture } from '../render/surface-detail.js';
+import { oceanU } from '../island/water/Ocean.ts';
 
 // The baked reef map covers the reef, the island and a wide deep-water rim.
 // Past the map edge the sampler clamps, so the rim is baked as uniform deep
 // water; its inner boundary is a noisy circle (not an axis-aligned box) so no
 // straight line shows in the distant water.
 const MAP = { x0: -260, z0: -360, size: 600, res: 768 };
+
+/**
+ * Rain on the sea surface: rings spreading from drops landing in ~0.4 m cells (two layers), as a surface slope (xz).
+ * (same pattern as the island's river/pool rain rings, so rain falling in the water reads the same everywhere)
+ */
+function rainRings(q, t) {
+  let s = vec2(0);
+  for (const [scale, off, speed] of [[2.4, 0.0, 1.35], [3.1, 0.53, 1.8]]) {
+    const g = q.mul(scale).add(off + 4096);
+    const cell = floor(g);
+    const h1 = hash(cell.x.add(cell.y.mul(131.7)));
+    const h2 = hash(cell.x.mul(17.3).add(cell.y.mul(3.1)).add(911));
+    const c = fract(g).sub(0.5).sub(vec2(h1, h2).sub(0.5).mul(0.5));
+    const r = length(c);
+    const age = fract(t.mul(speed).add(h1.mul(9.7)));
+    const front = r.sub(age.mul(0.42));
+    const k = sin(front.mul(46)).mul(smoothstep(0.09, 0.0, abs(front))).mul(float(1).sub(age).pow(2));
+    s = s.add(c.div(max(r, 1e-3)).mul(k));
+  }
+  return s;
+}
 
 // Position and forward direction (xz) of the yacht, updated every frame for its stern wake.
 export const wakePos = uniform(new THREE.Vector2(164, -32));
@@ -97,7 +120,10 @@ export function createSurface() {
   const calm = float(1).sub(smoothstep(60, 220, length(positionLocal.xz)));
   const displaced = vec3(positionLocal.x, waveHeightNode(worldXZ, t).mul(calm), positionLocal.z);
 
-  // Slopes: the swell plus three layers of wind ripples moving their own ways.
+  // Slopes: the swell plus three layers of wind ripples moving their own ways; a squall steepens the chop and
+  // raises whitecaps, and rain rings spread from drops landing near the camera.
+  const storm = oceanU.storm;
+  const rain = oceanU.rain;
   const slopes = Fn(([p, dist]) => {
     const w = waveNode(p, t);
     const layer = (scale, vx, vy, strength) => {
@@ -108,7 +134,10 @@ export function createSurface() {
     const s = layer(9.5, 0.011, 0.007, 0.2)
       .add(layer(3.7, -0.019, 0.016, 0.17))
       .add(layer(1.25, 0.043, -0.028, 0.12).mul(fadeFine));
-    return w.yz.add(s.mul(mix(float(1), float(0.45), smoothstep(80, 600, dist))));
+    const nearRain = float(1).sub(smoothstep(6, 42, dist));
+    const rings = rainRings(p, t).mul(rain).mul(nearRain).mul(0.4);
+    const chop = s.mul(float(1).add(storm.mul(1.6))).add(rings);
+    return w.yz.add(chop.mul(mix(float(1), float(0.45), smoothstep(80, 600, dist))));
   });
 
   const mapUV = (xz) => xz.sub(vec2(MAP.x0, MAP.z0)).div(MAP.size);
@@ -224,7 +253,13 @@ export function createSurface() {
     const wn2 = texture(detailTexture(), P.xz.mul(1.25).add(vec2(0.31, 0.7))).r;
     const foamTex = smoothstep(0.24, 0.86, wn1.mul(0.55).add(wn2.mul(0.45)));
     const wakeFoam = trail.mul(1.35).add(armFoam.mul(0.85)).mul(foamTex).mul(behind).clamp(0, 1);
-    const fromAbove = mix(fromAboveBase, color('#eef8f5').mul(day), wakeFoam.mul(0.86));
+    // ---- whitecaps in a squall: breaking crests near the camera
+    const capA = texture(detailTexture(), P.xz.mul(0.34).add(vec2(uniforms.time.mul(0.018), uniforms.time.mul(-0.012)))).g;
+    const capB = texture(detailTexture(), P.xz.mul(0.91).add(vec2(0.3, 0.7))).r;
+    const capMask = smoothstep(0.62, 0.86, capA.mul(0.55).add(capB.mul(0.45)));
+    const caps = capMask.mul(smoothstep(0.35, 0.9, storm)).mul(float(1).sub(smoothstep(70, 320, dist))).mul(0.6);
+    const foam = max(wakeFoam.mul(0.86), caps);
+    const fromAbove = mix(fromAboveBase, color('#eef8f5').mul(day), foam);
 
     return vec4(select(below, fromBelow, fromAbove), 1);
   })();

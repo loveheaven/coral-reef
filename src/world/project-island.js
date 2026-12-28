@@ -36,6 +36,7 @@ import { Q as ISLAND_Q } from '../island/core/quality.ts';
 import { setSunLight } from '../island/core/lighting.ts';
 
 import { uniforms as optics, setSunDirection, WATER_BASE, SUN_BASE } from '../render/optics.js';
+import { waveHeight } from './waves.js';
 
 /** the four hours the user can choose (island presets: sunrise 6.55, noon 12.3, sunset 17.42, night 22.5) */
 export const TIME_PRESETS = [
@@ -303,6 +304,13 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     oceanU.time.value = time;
 
     weather.update(dt);
+    // lightning: the island's exposure surge (grade.exposure * (1 + flash * 2.5)) is applied as a flash multiplier
+    // in coral-reef's post (before tone mapping and bloom), so the whole frame and the sky flash together
+    if (post) post.flash.value = weather.flash * 2.5;
+    // rain streaks and splashes are above the surface: hide them while the eye is under water
+    const surfaceY = waveHeight(cam.position.x, cam.position.z, time);
+    const aboveSurface = cam.position.y > surfaceY + 0.02;
+    weather.group.visible = (weather.rain > 0.004 || weather.prime > 0 || weather.flash > 0.01) && aboveSurface;
     tod.overcast = weather.cover * 0.9;
     tod.update(dt);
 
@@ -385,6 +393,11 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
       airHaze: optics.airHaze.value.toArray().map((v) => +v.toFixed(3)),
       caustics: optics.causticStrength.value,
       fill: env.fillIntensity,
+      storm: +Number(oceanU.storm.value || 0).toFixed(3),
+      oceanRain: +Number(oceanU.rain.value || 0).toFixed(3),
+      flash: +weather.flash.toFixed(3),
+      postFlash: +(post?.flash?.value ?? 0).toFixed(3),
+      rainGroupVisible: weather.group.visible,
     }),
   };
 }
