@@ -4,7 +4,7 @@
 //     rotated 180 degrees and moved east so its east spawn beach faces the reef (see island/world/placement.ts);
 //   - TimeOfDay + Atmosphere + Sky (physically based sky, sun/moon, clouds) driving the island and, through the
 //     environment bridge below, coral-reef's own underwater optics, lights, sky and grade;
-//   - Weather (clear -> gathering -> rain -> clearing squalls) rotating on its own;
+//   - Weather chosen independently by the user (clear / cloudy / rain / storm);
 //   - the time of day is chosen by the user (清晨 / 白天 / 黄昏 / 夜晚): the clock is frozen at the chosen hour.
 import * as THREE from 'three/webgpu';
 import { lights } from 'three/tsl';
@@ -46,6 +46,12 @@ export const TIME_PRESETS = [
   { name: '夜晚', hour: 22.5 },
 ];
 const DEFAULT_PRESET = 1;
+export const WEATHER_PRESETS = [
+  { name: '晴天', kind: 'clear' },
+  { name: '多云', kind: 'cloudy' },
+  { name: '下雨', kind: 'rain' },
+  { name: '雷暴', kind: 'storm' },
+];
 
 /** scales for matching the island's own exposure pipeline inside coral-reef's post chain */
 const ISLAND_GAIN = 1.0;
@@ -84,7 +90,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   let pendingForce = true;
 
   const weather = new Weather(hf);
-  weather.set('auto');
+  weather.set('clear');
   weather.prime = 3;
   scene.add(weather.group);
 
@@ -295,6 +301,12 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     tod.setHour(hour);
     pendingForce = true;
   };
+  const setWeather = (kind) => {
+    weather.set(kind);
+    tod.overcast = weather.cover * 0.9;
+    if (post) post.flash.value = 0;
+    pendingForce = true;
+  };
 
   function update(dt, time, cam) {
     atmo.time.value = time;
@@ -366,6 +378,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     group,
     update,
     setHour,
+    setWeather,
     env,
     tod,
     weather,

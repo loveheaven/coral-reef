@@ -21,6 +21,13 @@ import type { Heightfield } from '../world/Heightfield';
 import { HALF_WORLD, WORLD_SIZE } from '../world/layout';
 
 export type WeatherKind = 'clear' | 'gathering' | 'rain' | 'clearing';
+export type WeatherPreset = 'clear' | 'cloudy' | 'rain' | 'storm';
+const PRESETS = {
+  clear: { cover: 0, rain: 0, wind: 0.3, deck: 1 },
+  cloudy: { cover: 0.72, rain: 0, wind: 0.45, deck: 0.85 },
+  rain: { cover: 0.92, rain: 0.55, wind: 0.65, deck: 1 },
+  storm: { cover: 1, rain: 0.95, wind: 0.9, deck: 1.25 },
+};
 
 const rainU = {
   intensity: uniform(0),
@@ -30,6 +37,7 @@ const rainU = {
 };
 
 export class Weather {
+  preset: WeatherPreset = 'clear';
   kind: WeatherKind = 'clear';
   /** frames left in which the rain is drawn even when dry, so its pipelines compile up front */
   prime = 0;
@@ -92,7 +100,7 @@ export class Weather {
   }
 
   /** force a state; immediate jumps straight to it (for captures) */
-  set(w: 'clear' | 'rain' | 'auto', immediate = true) {
+  set(w: WeatherPreset | 'auto', immediate = true) {
     this.scripted = false;
     this.speed = 1;
     if (w === 'auto') {
@@ -100,14 +108,17 @@ export class Weather {
       return this.state();
     }
     this.auto = false;
-    this.kind = w === 'rain' ? 'rain' : 'clear';
+    this.preset = w;
+    this.kind = w === 'rain' || w === 'storm' ? 'rain' : w === 'cloudy' ? 'gathering' : 'clear';
+    this.flash = 0;
+    this.nextStrike = this.time + this.rng.range(9, 26);
     this.t = 0;
     this.dur = 1e9;
     if (immediate) {
       const target = this.targets();
       this.cover = target.cover;
       this.rain = target.rain;
-      this.wet = w === 'rain' ? 1 : 0;
+      this.wet = target.rain > 0 ? 1 : 0;
       this.wind = target.wind;
       this.deck = target.deck;
     }
@@ -116,10 +127,11 @@ export class Weather {
   }
 
   state() {
-    return { kind: this.kind, auto: this.auto, progress: +this.t.toFixed(3), rain: +this.rain.toFixed(3), cover: +this.cover.toFixed(3), wet: +this.wet.toFixed(3), wind: +this.wind.toFixed(3) };
+    return { kind: this.kind, preset: this.preset, auto: this.auto, progress: +this.t.toFixed(3), rain: +this.rain.toFixed(3), cover: +this.cover.toFixed(3), wet: +this.wet.toFixed(3), wind: +this.wind.toFixed(3) };
   }
 
   private targets() {
+    if (!this.auto) return PRESETS[this.preset];
     const p = this.t;
     switch (this.kind) {
       case 'clear': return { cover: 0, rain: 0, wind: 0.3, deck: 1 };

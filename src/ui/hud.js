@@ -99,7 +99,7 @@ function createTouchControls({ root, swimmer }) {
   };
 }
 
-export function createHud({ swimmer, audio, overview, anim, time }) {
+export function createHud({ swimmer, audio, overview, anim, time, weather }) {
   const root = el('div', `hud${IS_TOUCH ? ' touch' : ''}`);
 
   const hint = el('div', 'hint', IS_TOUCH
@@ -158,25 +158,31 @@ export function createHud({ swimmer, audio, overview, anim, time }) {
     });
   }
 
-  if (time) {
-    const bar = el('div', 'timebar');
-    const buttons = time.presets.map((p, i) => {
+  const choices = el('div', 'environment-controls');
+  for (const [state, className, title] of [[time, 'timebar', '时间'], [weather, 'weatherbar', '天气']]) {
+    if (!state) continue;
+    const bar = el('div', `${className} choicebar`);
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', title);
+    bar.append(el('span', 'choice-label', title));
+    const buttons = state.presets.map((p, i) => {
       const b = el('button', 'chip', p.name);
       b.type = 'button';
-      b.setAttribute('aria-label', `Time of day: ${p.name}`);
-      b.title = `${p.name} (${p.hour.toFixed(1)} h)`;
-      b.addEventListener('click', (e) => { e.stopPropagation(); time.select(i); sync(); b.blur(); });
+      b.setAttribute('aria-label', `${title}: ${p.name}`);
+      b.title = p.hour === undefined ? p.name : `${p.name} (${p.hour.toFixed(1)} h)`;
+      b.addEventListener('click', (e) => { e.stopPropagation(); state.select(i); sync(); b.blur(); });
       bar.append(b);
       return b;
     });
     const sync = () => buttons.forEach((b, i) => {
-      const on = i === time.current();
+      const on = i === state.current();
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
     sync();
-    root.append(bar);
+    choices.append(bar);
   }
+  root.append(choices);
 
   const touch = IS_TOUCH ? createTouchControls({ root, swimmer }) : null;
 

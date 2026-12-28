@@ -23,6 +23,11 @@ export function createSashaChoreography(gltf, person) {
   const baseX = inner.position.x, baseZ = inner.position.z;
   const actions = new Map();
   for (const clip of gltf.animations) actions.set(clip.name, mixer.clipAction(clip));
+  // Sample each clip before blending: cancelling the already-blended rig only when the
+  // incoming state walks drops the outgoing Walk compensation at the Idle boundary.
+  const rootTracks = new Map(gltf.animations.map((clip) => [
+    clip.name, clip.tracks.find((track) => track.name === `${rig.name}.position`)?.createInterpolant(),
+  ]));
   const clipDur = (name) => actions.get(name).getClip().duration;
 
   // Beach frame: u runs along the shore (tangent), w points out to the sea.
@@ -108,12 +113,12 @@ export function createSashaChoreography(gltf, person) {
     });
     total += dur;
   };
-  const addWalk = (from, to) => {
+  const addWalk = (from, to, stopEarly = 0) => {
     const du = to.u - from.u, dw = to.w - from.w;
     const dist = Math.hypot(du, dw);
     const yaw = yawUW(du, dw);
     const dur = dist / WALK_SPEED;
-    add('Walk', dur, (t) => {
+    add('Walk', Math.max(0.01, dur - stopEarly), (t) => {
       const f = Math.min(1, t / dur);
       const [x, z] = xz(from.u + du * f, from.w + dw * f);
       return { x, z, y: islandGroundAt(x, z), yaw };
@@ -204,7 +209,9 @@ export function createSashaChoreography(gltf, person) {
   const dx3 = P0x - asX, dz3 = P0z - asZ;
   const l3 = Math.hypot(dx3, dz3);
   const walk3Start = uwOf(asX + (dx3 / l3) * 0.046, asZ + (dz3 / l3) * 0.046);
-  const walk3Yaw = addWalk(walk3Start, P0);
+  // Release the walking pose before the destination. The 0.25 s Idle blend covers
+  // the last short step, rather than completing another stride then snapping back.
+  const walk3Yaw = addWalk(walk3Start, P0, 0.25);
   add('Idle', 0.8, (t) => ({
     x: P0x, z: P0z, y: P0y,
     yaw: lerpAngle(walk3Yaw, YAW_SEA, smooth(t / 0.8)),
@@ -213,6 +220,7 @@ export function createSashaChoreography(gltf, person) {
   const FADE = 0.25;   // cross-fade between the clips of two consecutive states
   let clock0 = null, index = -1, active = null, fading = null, fadeT = 0, lastTime = 0;
   let lastPose = null, prevPose = null;
+  let lastCompX = 0, lastCompZ = 0, prevCompX = 0, prevCompZ = 0;
   function update(time) {
     if (clock0 === null) { clock0 = time; lastTime = time; }
     const dt = Math.min(0.1, Math.max(0, time - lastTime));
@@ -224,7 +232,10 @@ export function createSashaChoreography(gltf, person) {
     const st = states[i];
     const lt = t - st.start;
     if (i !== index) {
-      if (active) { fading = active; prevPose = lastPose; }   // outgoing clip stays for the blend
+      if (active) {
+        fading = active; prevPose = lastPose;
+        prevCompX = lastCompX; prevCompZ = lastCompZ;
+      }   // outgoing clip stays for the blend
       fadeT = 0;
       index = i;
       const a = actions.get(st.clip);
@@ -239,6 +250,8 @@ export function createSashaChoreography(gltf, person) {
     let pose = pure;
     const dur = active.getClip().duration;
     const ct = st.loop ? (st.offset + lt) % dur : Math.min(lt, dur);
+    const root = st.comp ? rootTracks.get(st.clip)?.evaluate(ct) : null;
+    let compX = root ? root[0] : 0, compZ = root ? root[2] : 0;
     // Drive the actions by hand: pause them and set their times, so the outgoing action
     // can hold its last pose while the incoming one blends in over FADE seconds. The
     // holder transform blends the same way (the two clips sit at different heights
@@ -253,6 +266,8 @@ export function createSashaChoreography(gltf, person) {
       fading.paused = true;
       fading.weight = 1 - w;
       active.weight = w;
+      compX = prevCompX * (1 - w) + compX * w;
+      compZ = prevCompZ * (1 - w) + compZ * w;
       if (prevPose) {
         pose = {
           x: prevPose.x + (pure.x - prevPose.x) * w,
@@ -266,13 +281,9 @@ export function createSashaChoreography(gltf, person) {
       active.weight = 1;
     }
     mixer.update(0);
-    if (st.comp) {
-      inner.position.x = baseX - rig.position.x;
-      inner.position.z = baseZ - rig.position.z;
-    } else {
-      inner.position.x = baseX;
-      inner.position.z = baseZ;
-    }
+    inner.position.x = baseX - compX;
+    inner.position.z = baseZ - compZ;
+    lastCompX = compX; lastCompZ = compZ;
     holder.position.set(pose.x, pose.y, pose.z);
     holder.rotation.y = pose.yaw;
     lastPose = pose;
@@ -282,6 +293,7 @@ export function createSashaChoreography(gltf, person) {
     if (active) active.stop();
     if (fading) fading.stop();
     active = null; fading = null; lastPose = null; prevPose = null;
+    lastCompX = lastCompZ = prevCompX = prevCompZ = 0;
   }
   return { update, restart, duration: total };
 }

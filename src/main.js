@@ -30,7 +30,7 @@ import { createSwimmer, coralHeights } from './play/swimmer.js';
 import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
 import { createHud } from './ui/hud.js';
-import { createProjectIsland, TIME_PRESETS } from './world/project-island.js';
+import { createProjectIsland, TIME_PRESETS, WEATHER_PRESETS } from './world/project-island.js';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
 const loader = document.getElementById('loader');
@@ -236,14 +236,19 @@ async function main() {
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
   const aerialMatrix = new THREE.Matrix4();
-  // Time of day is chosen by the user (the island's clock is frozen at the chosen hour); weather rotates on its own.
+  // Time and weather are independent manual choices; neither cycles automatically.
   let timePreset = 1;
   const timeState = {
     presets: TIME_PRESETS,
     current: () => timePreset,
     select: (i) => { timePreset = i; projectIsland.setHour(TIME_PRESETS[i].hour); },
   };
-  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState, time: timeState });
+  const weatherState = {
+    presets: WEATHER_PRESETS,
+    current: () => WEATHER_PRESETS.findIndex((p) => p.kind === projectIsland.weather.preset),
+    select: (i) => { projectIsland.setWeather(WEATHER_PRESETS[i].kind); },
+  };
+  if (FLAGS.hud) createHud({ swimmer, audio, overview: overviewState, anim: animState, time: timeState, weather: weatherState });
 
   let baseFov = 62;
   // +/- keys scale the view: in the water a narrower FOV, in the aerial overview a shorter orbit radius.
@@ -377,7 +382,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
-    projectIsland, timeState,
+    projectIsland, timeState, weatherState,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {
