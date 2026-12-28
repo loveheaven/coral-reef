@@ -26,6 +26,7 @@ import { buildCanopy } from '../island/veg/Canopy.ts';
 import { setPlantSkyMaps, glbU, loadVariants, rockMaterial } from '../island/veg/glb.ts';
 import { River } from '../island/water/River.ts';
 import { Spray, sprayU } from '../island/water/Spray.ts';
+import { surfU } from '../island/water/surf.ts';
 import { oceanU } from '../island/water/Ocean.ts';
 import { Weather } from '../island/sky/Weather.ts';
 import { Sky } from '../island/sky/Sky.ts';
@@ -314,6 +315,9 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     terrainU.time.value = time;
     wetness.time.value = time;
     oceanU.time.value = time;
+    // the island's surf (the sea surface, the wet sand and the spray all read these)
+    surfU.time.value = time;
+    surfU.storm.value = oceanU.storm.value;
 
     weather.update(dt);
     // lightning: the island's exposure surge (grade.exposure * (1 + flash * 2.5)) is applied as a flash multiplier
@@ -408,6 +412,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
       fill: env.fillIntensity,
       storm: +Number(oceanU.storm.value || 0).toFixed(3),
       oceanRain: +Number(oceanU.rain.value || 0).toFixed(3),
+      surfTime: +Number(surfU.time.value || 0).toFixed(3),
       flash: +weather.flash.toFixed(3),
       postFlash: +(post?.flash?.value ?? 0).toFixed(3),
       rainGroupVisible: weather.group.visible,

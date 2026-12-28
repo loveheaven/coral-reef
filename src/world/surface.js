@@ -7,7 +7,7 @@ import {
   Fn, float, vec2, vec3, vec4, texture, uniform, positionLocal, positionWorld, cameraPosition, screenUV,
   viewportSharedTexture, viewportDepthTexture, perspectiveDepthToViewZ, positionView, cameraNear, cameraFar,
   normalize, dot, max, min, mix, smoothstep, pow, reflect, refract, length, exp, select, color, clamp, fract,
-  floor, hash, sin, abs,
+  floor, hash, sin, abs, Discard,
 } from 'three/tsl';
 import { uniforms, waterColor } from '../render/optics.js';
 import { makeRippleTexture } from '../render/textures.js';
@@ -17,6 +17,7 @@ import { seabed, reefness } from './layout.js';
 import { fbm2 } from '../core/noise.js';
 import { detailTexture } from '../render/surface-detail.js';
 import { oceanU } from '../island/water/Ocean.ts';
+import { ISLAND_WATER_RADIUS, ISLAND_WORLD } from './island-approach.js';
 
 // The baked reef map covers the reef, the island and a wide deep-water rim.
 // Past the map edge the sampler clamps, so the rim is baked as uniform deep
@@ -144,6 +145,9 @@ export function createSurface() {
 
   const surfaceColor = (bothSides) => Fn(() => {
     const P = positionWorld;
+    // the ported island's own surf owns the sea inside this disc (island-water.js): its island-anchored rings carry
+    // the breakers and the swash sheet that this camera-centred grid is far too coarse to resolve out there
+    Discard(length(P.xz.sub(vec2(ISLAND_WORLD.x, ISLAND_WORLD.z))).lessThan(ISLAND_WATER_RADIUS));
     const toP = P.sub(cameraPosition);
     const dist = length(toP);
     const I = toP.div(max(dist, 1e-3));

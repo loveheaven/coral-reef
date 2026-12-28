@@ -31,6 +31,7 @@ import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
 import { createHud } from './ui/hud.js';
 import { createProjectIsland, TIME_PRESETS, WEATHER_PRESETS } from './world/project-island.js';
+import { createIslandWater } from './world/island-water.js';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
 const loader = document.getElementById('loader');
@@ -148,6 +149,9 @@ async function main() {
   // (the island's Sky sets scene.backgroundNode to its pure sky; the reef's background also draws the water below
   // the waterline)
   scene.backgroundNode = backgroundNode;
+  // The island's own sea surface: its surf, swash and lagoon colour replace the reef surface inside its disc.
+  const islandWater = createIslandWater({ hf: projectIsland.hf, lowQuality: qualityName === 'low' });
+  scene.add(islandWater.mesh);
 
   const swimmer = createSwimmer({ camera, element: canvas, coralTop });
   senses.listen(swimmer);
@@ -332,6 +336,8 @@ async function main() {
     visibility.update(camera, overviewMix);
     // the far island, its weather and the time of day (also drives the reef's sky, sun and water colours)
     projectIsland.update(dt, world.time, camera);
+    // the island's surface sea is above water only, like the island itself
+    islandWater.mesh.visible = camera.position.y > -1.6;
     snow.visible = camera.position.y < 0.05;
     senses.update(dt, world.time, camera, swimmer, turtle);
     for (const s of systems) s.update(dt, world.time, camera, visibility);
@@ -382,7 +388,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
-    projectIsland, timeState, weatherState,
+    projectIsland, islandWater, timeState, weatherState,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {
