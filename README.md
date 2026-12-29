@@ -63,9 +63,10 @@ deploying. Keep the legacy
 R2 key `bikini_woman_seated.glb` uncompressed for cached clients without a Meshopt
 decoder; never overwrite a legacy URL with a decoder-incompatible asset.
 
-Emerald, Teal and Floral follow the same policy: Git stores their lossless
-compressed models; dev/build run `pnpm assets:beach` to generate hashed copies
-and `model/runtime/beach-report.json`. Upload those three hashed objects to R2
+Emerald and Floral keep their lossless WebP/meshopt models. Teal is also
+simplified to 75k triangles (from 215k) with 2K baseColor / 1K normal+metalRough
+(~6.3 MB from 11.5 MB). Dev/build run `pnpm assets:beach` to generate hashed
+copies and `model/runtime/beach-report.json`. Upload the hashed objects to R2
 before deploying. Keep their original unversioned R2 objects for old clients.
 
 Sasha stands beside the beach loungers facing the sea. `model/sasha.glb` is the

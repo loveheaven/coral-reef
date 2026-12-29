@@ -257,8 +257,14 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     tintCol.multiplyScalar(1 / lum);
     fillTint.copy(tintCol).lerp(white, 0.55);
 
-    // the sea: colour and daylight factor
-    dayVec.set(tintCol.r, tintCol.g, tintCol.b).multiplyScalar(ambient);
+    // the sea: colour and daylight factor. Keep the water-body multiplier close to neutral: the low sun's
+    // normalized tint is extremely orange (dawn/dusk ~ [2.1,0.76,0.13]), and multiplying turquoise lagoon
+    // water by it turned the shallow reef saturated green. Warmth stays in reflections/sunlight instead.
+    dayVec.set(
+      1 + (tintCol.r - 1) * 0.18,
+      1 + (tintCol.g - 1) * 0.18,
+      1 + (tintCol.b - 1) * 0.18
+    ).multiplyScalar(ambient);
     optics.waterDay.value.copy(dayVec);
     optics.waterLagoon.value.copy(WATER_BASE.lagoon).multiplyScalar(ambient);
     optics.waterOpen.value.copy(WATER_BASE.open).multiplyScalar(ambient);
