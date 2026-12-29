@@ -54,7 +54,7 @@ export function createSwimmer({
   const groundAt = islandGround;
   const waterAt = islandWaterLevel || ((x, z, time) => waveHeight(x, z, time));
   const EYE_HEIGHT = 1.65;
-  const WALK_SPEED = 1.8, WALK_SPRINT = 7.4;
+  const WALK_SPEED = 1.8, WALK_SPRINT = 4.8;
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
   const touchMove = { x: 0, y: 0 };
