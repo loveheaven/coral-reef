@@ -80,7 +80,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     const a = it.evaluate(0), b = it.evaluate(clip.duration);
     strides.set(clip.name, Math.hypot(b[0] - a[0], b[2] - a[2]) * scale);
   }
-  for (const name of ['Idle', 'Walk', 'Slow Run', 'Fast Run', 'Swimming', 'Treading Water']) {
+  for (const name of ['Idle', 'Walk', 'Running', 'Swimming', 'Treading Water']) {
     if (!actions.has(name)) throw new Error('Missing Sasha clip: ' + name);
   }
 
@@ -115,10 +115,10 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     // --- desired clip weights ---
     const tw = {};
     if (state === 'walk') {
-      if (speed < 0.12) tw.Idle = 1;
-      else if (speed < 2.2) tw.Walk = 1;
-      else if (speed < 4.8) tw['Slow Run'] = 1;
-      else tw['Fast Run'] = 1;
+      const inp = swimmer.input || {};
+      const moving = Math.hypot(inp.forward || 0, inp.strafe || 0) > 0.08 || speed > 0.15;
+      if (!moving) tw.Idle = 1;
+      else tw[inp.boost ? 'Running' : 'Walk'] = 1;
     } else {
       // Idle on the surface: treading water. WASD (swim input) switches to the swimming clip.
       const inp = swimmer.input || {};
@@ -243,5 +243,13 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     }
   }
 
-  return { holder, update };
+  return {
+    holder,
+    update,
+    get clip() {
+      let best = null, bw = 0;
+      for (const [name, w] of Object.entries(weights)) if (w > bw) { bw = w; best = name; }
+      return bw > 0.01 ? best : null;
+    },
+  };
 }
