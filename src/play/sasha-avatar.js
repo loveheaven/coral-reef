@@ -9,9 +9,7 @@ import { waveHeight } from '../world/waves.js';
 import { clamp } from '../core/noise.js';
 
 const EYE_HEIGHT = 1.65;     // swimmer.js
-const FLOAT_EYE = 0.34;      // swimmer.js
 const SWIM_FLOAT = -0.64;    // Sasha's Swimming clip height relative to the waterline
-const TREAD_SINK = 1.18;     // upright Treading Water root below the surface
 const BASE_DISTANCE = 3.8;
 const SHOULDER = 0.35;
 const LOOK_HEIGHT = 1.3;     // follow target above her feet on land
@@ -81,7 +79,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     const a = it.evaluate(0), b = it.evaluate(clip.duration);
     strides.set(clip.name, Math.hypot(b[0] - a[0], b[2] - a[2]) * scale);
   }
-  for (const name of ['Idle', 'Walk', 'Slow Run', 'Fast Run', 'Swimming', 'Treading Water']) {
+  for (const name of ['Idle', 'Walk', 'Slow Run', 'Fast Run', 'Swimming']) {
     if (!actions.has(name)) throw new Error('Missing Sasha clip: ' + name);
   }
 
@@ -92,7 +90,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), back = new THREE.Vector3();
   let heading = 0, hasHeading = false;
   let active = false, blend = 0;
-  let locoPhase = 0, swimTime = 0, treadTime = 0, idleTime = 0;
+  let locoPhase = 0, swimTime = 0, idleTime = 0;
 
   function hidden() {
     holder.visible = false;
@@ -121,9 +119,8 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
       else if (speed < 4.8) tw['Slow Run'] = 1;
       else tw['Fast Run'] = 1;
     } else {
-      const sw = THREE.MathUtils.smoothstep(speed, 0.15, 0.55);
-      tw.Swimming = sw;
-      tw['Treading Water'] = 1 - sw;
+      // In the water (including the surge just after surfacing) always swim; never stand upright.
+      tw.Swimming = 1;
     }
     const k = 1 - Math.exp(-dt * 12);
     for (const name of actions.keys()) {
@@ -150,11 +147,9 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
       idleTime = (idleTime + dt) % durations.get('Idle');
       actions.get('Idle').time = idleTime;
     } else {
-      const swimScale = clamp(speed / 0.9, 0.6, 2.2);
+      const swimScale = clamp(speed / 0.9, 0.75, 2.2);
       swimTime = (swimTime + dt * swimScale) % durations.get('Swimming');
       actions.get('Swimming').time = swimTime;
-      treadTime = (treadTime + dt) % durations.get('Treading Water');
-      actions.get('Treading Water').time = treadTime;
     }
 
     // --- root-motion cancellation, weighted across blends ---
@@ -170,17 +165,14 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     inner.position.y = baseY;
 
     // --- placement ---
-    const wSwim = weights.Swimming ?? 0, wTread = weights['Treading Water'] ?? 0;
-    const denom = wSwim + wTread;
-    const swimMix = denom > 1e-4 ? wSwim / denom : 0;
     let rootY, targetY;
     if (state === 'walk') {
       rootY = pos.y - EYE_HEIGHT;
       targetY = rootY + LOOK_HEIGHT;
     } else {
-      const airLift = state === 'air' ? Math.max(0, pos.y - (wave + FLOAT_EYE)) : 0;
-      rootY = wave + THREE.MathUtils.lerp(-TREAD_SINK, SWIM_FLOAT, swimMix) + airLift;
-      targetY = wave + 0.05 + airLift * 0.5;
+      // Horizontal Swimming pose right at the surface, on both float and the surfacing surge (air).
+      rootY = wave + SWIM_FLOAT;
+      targetY = wave + 0.05;
     }
     holder.position.set(pos.x, rootY, pos.z);
 
