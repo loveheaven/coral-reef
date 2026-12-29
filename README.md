@@ -74,11 +74,12 @@ its content-hashed runtime copy. Upload that object to R2 before deployment.
 The compact `model/sasha/` folder contains the editable face textures, color
 reference and replacement utility, not the discarded fitting experiments.
 
-Nathan uses a mobile-only 2K color atlas to avoid the 8K atlas's roughly 341 MiB
-GPU allocation (including mipmaps). Dev/build run `pnpm assets:nathan`
-(Python Pillow required) and write a hashed GLB plus `nathan-report.json`
-under `model/runtime/`. Upload this object before deployment. The desktop GLB,
-geometry, skeleton and animation are preserved; only the mobile texture is resized.
+Nathan uses a 2K color atlas on desktop and mobile to avoid the 8K atlas's
+roughly 341 MiB GPU allocation (including mipmaps) and cut the runtime GLB from
+20MB to about 2.2MB. Dev/build run `pnpm assets:nathan` (Python Pillow required)
+and write a hashed GLB plus `nathan-report.json` under `model/runtime/`. Upload
+this object before deployment. The full 8K desktop source remains in Git;
+geometry, skeleton and animation are preserved; only the texture is resized.
 
 The Git palm model uses lossless WebP for eight textures and retains the original
 leaf-color PNG to preserve every RGBA pixel. Dev/build run `pnpm assets:palm`
