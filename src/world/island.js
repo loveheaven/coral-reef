@@ -10,7 +10,7 @@ import { Mesher } from './mesher.js';
 import { insectLibrary as animalLibrary } from '../vendor/animajs/catalog.js';
 import { makeBird } from '../vendor/animajs/birds.js';
 import { makeSurface } from '../vendor/animajs/frame.js';
-import { rng, fbm2, fbm3, smooth } from '../core/noise.js';
+import { rng, fbm2, smooth } from '../core/noise.js';
 import { uniforms } from '../render/optics.js';
 import { detailTexture } from '../render/surface-detail.js';
 import { ISLAND } from './layout.js';
@@ -44,7 +44,11 @@ function ground(d, a, isle = ISLAND) {
   const edge = coastline(a, isle);
   const t = (edge - d) / edge; // 0 at the waterline, 1 in the middle
   if (t < 0) return t * 14;
-  return Math.min(1.9, t * 14) + smooth(0.15, 0.6, t) * fbm2(d * 0.07, a * 6, 3) * 1.2;
+  // Sample the detail noise in island-local cartesian coordinates, not polar (d, a):
+  // fbm2(d * 0.07, a * 6) is not 2*pi-periodic in a, so the a=0 / a=2*pi seam (and the
+  // d=0 centre where all angles meet) used to tear into a visible crack once the shrubs were gone.
+  const lx = Math.cos(a) * d, lz = Math.sin(a) * d;
+  return Math.min(1.9, t * 14) + smooth(0.15, 0.6, t) * fbm2(lx * 0.07, lz * 0.07, 3) * 1.2;
 }
 
 export function islandGroundAt(x, z, isle = ISLAND) {
@@ -181,12 +185,6 @@ function palmGeometry(seed) {
   return { trunk: trunk.build(), leaves: leaves.build() };
 }
 
-function shrubGeometry(seed) {
-  const m = new Mesher();
-  m.blob(V(0, 0, 0), (d) => 1 + fbm3(d.x * 2.6 + seed, d.y * 2.6, d.z * 2.6, 4) * 1.1, 28, 14, (d) => [0, 0.45 + 0.55 * Math.max(0, d.y)], -0.25);
-  return m.build();
-}
-
 let plantKit = null;
 function plants() {
   if (plantKit) return plantKit;
@@ -203,26 +201,18 @@ function plants() {
   })();
   const trunkMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
   trunkMat.colorNode = mix(color('#6d5a44'), color('#a08c6c'), shade.y);
-  const bushMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
-  bushMat.colorNode = Fn(() => {
-    const a = texture(detailTexture(), wp.xz.mul(0.4).add(wp.y.mul(0.3)));
-    const b = texture(detailTexture(), wp.zx.mul(0.13).add(wp.y.mul(0.21)));
-    const c = mix(color('#1f4419'), color('#628a30'), smoothstep(0.35, 0.75, a.g));
-    return mix(c, color('#8aa545'), smoothstep(0.6, 0.8, b.b).mul(0.6)).mul(shade.y).mul(a.a.mul(0.5).add(0.72));
-  })();
 
   plantKit = {
-    leafMat, trunkMat, bushMat,
+    leafMat, trunkMat,
     palms: [palmGeometry(1), palmGeometry(2), palmGeometry(3)],
-    shrubs: [shrubGeometry(0), shrubGeometry(11), shrubGeometry(22)],
   };
   return plantKit;
 }
 
-function vegetation(isle = ISLAND, { palmCount = 120, shrubCount = 340 } = {}) {
+function vegetation(isle = ISLAND, { palmCount = 120 } = {}) {
   const group = new THREE.Group();
   const r = rng(2024 + (isle.seed ?? 0));
-  const { leafMat, trunkMat, bushMat, palms, shrubs } = plants();
+  const { leafMat, trunkMat, palms } = plants();
   const spot = (minIn, maxIn) => {
     const a = r() * Math.PI * 2;
     const edge = coastline(a, isle);
@@ -248,20 +238,6 @@ function vegetation(isle = ISLAND, { palmCount = 120, shrubCount = 340 } = {}) {
     }
     trunk.name = `palm-trunks-${v}`;
     group.add(trunk, leaves);
-  }
-  for (let v = 0; v < 3; v++) {
-    const n = shrubCount;
-    const mesh = new THREE.InstancedMesh(shrubs[v], bushMat, n);
-    for (let i = 0; i < n; i++) {
-      // a taller, thicker band toward the beach hides the bare trunks, as broadleaf scrub does
-      const rim = i < n * 0.45;
-      const [x, y, z] = spot(rim ? 0.15 : 0.2, rim ? 0.27 : 0.98);
-      q.setFromEuler(e.set(r.range(-0.2, 0.2), r() * 7, r.range(-0.2, 0.2)));
-      const s = rim ? r.range(1.3, 3.2) : r.range(0.9, 2.8);
-      m.compose(V(x, y + s * 0.25, z), q, V(s, s * r.range(0.75, 1.35), s));
-      mesh.setMatrixAt(i, m);
-    }
-    group.add(mesh);
   }
   return group;
 }
@@ -328,6 +304,94 @@ function mergeGeometries(list) {
   return out;
 }
 
+/** Shared layout of the jetty and water villas, so collision and render geometry never drift apart. */
+function villaLayout() {
+  const start = V(ISLAND.x + ISLAND.r * 0.4, 0, ISLAND.z + ISLAND.r * 0.78);
+  const curve = new THREE.QuadraticBezierCurve3(start, start.clone().add(V(4, 0, 30)), start.clone().add(V(34, 0, 44)));
+  const planks = [], bridges = [], decks = [];
+  const steps = 34;
+  let rampFrom = null;
+  for (let i = 0; i < steps; i++) {
+    const a = curve.getPoint(i / steps), b = curve.getPoint((i + 1) / steps);
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    const ry = Math.atan2(b.x - a.x, b.z - a.z);
+    if (!rampFrom) rampFrom = a;
+    planks.push({ x: mid.x, z: mid.z, ry, halfW: 0.9, halfL: a.distanceTo(b) * 0.54, y: 1.23, t: (i + 0.5) / steps });
+    if (i % 2 === 0) for (const s of [-0.75, 0.75]) {
+      const px = mid.x + Math.cos(ry) * s, pz = mid.z - Math.sin(ry) * s;
+      planks.push({ post: true, x: px, z: pz, ry, halfW: 0.085, halfL: 0.085, y: 0.65 });
+    }
+  }
+  // A short sloping board from the beach (ground ~0.87 m) up to the first plank (deck 1.23 m),
+  // so you can walk from the sand onto the jetty without a drop into the sea.
+  const rampT = 0.02;
+  const rampAt = curve.getPoint(rampT);
+  const tan0 = curve.getTangent(rampT);
+  const rampRy = Math.atan2(tan0.x, tan0.z);
+  const startY = ground(Math.hypot(ISLAND.r * 0.4, ISLAND.r * 0.78), Math.atan2(ISLAND.r * 0.78, ISLAND.r * 0.4), ISLAND) + 0.06;
+  const rampEndY = 1.23;
+  // ramp centre lies slightly before the curve start, extending 1.2 m into the beach
+  const rampLen = rampFrom.distanceTo(rampAt) + 1.2;
+  const s0 = Math.sin(rampRy), c0 = Math.cos(rampRy);
+  const rampX = rampAt.x - s0 * rampLen * 0.5, rampZ = rampAt.z - c0 * rampLen * 0.5;
+  planks.push({ ramp: true, x: rampX, z: rampZ, ry: rampRy,
+    halfW: 0.9, halfL: rampLen * 0.5, y: rampEndY, startY });
+  const up = V(0, 1, 0);
+  for (let i = 0; i < 8; i++) {
+    const t = 0.1 + i * 0.1;
+    const p = curve.getPoint(t), tan = curve.getTangent(t);
+    const s = i % 2 ? 1 : -1;
+    const side = V().crossVectors(up, tan).multiplyScalar(s * 5.6);
+    const ry = Math.atan2(side.x, side.z);
+    bridges.push({ x: p.x + side.x * 0.42, z: p.z + side.z * 0.42, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
+    decks.push({ x: p.x + side.x, z: p.z + side.z, ry, size: 1 });
+  }
+  const end = curve.getPoint(1), tan = curve.getTangent(1);
+  decks.push({ x: end.x + tan.x * 5, z: end.z + tan.z * 5, ry: Math.atan2(tan.x, tan.z), size: 1.65 });
+  return { curve, planks, bridges, decks };
+}
+
+let deckLayout = null;
+/** Top height of a jetty plank, connecting bridge or villa deck at (x, z); -Infinity off the decks. */
+export function islandDeckAt(x, z) {
+  if (!deckLayout) deckLayout = villaLayout();
+  // Bounding box of the whole jetty/villa complex (including the 1.65x end pavilion)
+  if (x < 88 || x > 165 || z < -145 || z > -25) return -Infinity;
+  const margin = 0.18; // lets the walker step cleanly across plank seams
+  const inside = (p, dx, dz) => {
+    const c = Math.cos(p.ry), s = Math.sin(p.ry);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    return Math.abs(lx) <= p.halfW + margin && Math.abs(lz) <= p.halfL + margin;
+  };
+  let top = -Infinity;
+  for (const p of deckLayout.planks) {
+    if (p.post || !inside(p, x - p.x, z - p.z)) continue;
+    if (p.ramp) {
+      // slope from the sand at t=0 up to the first plank, interpolated along the ramp
+      const c = Math.cos(p.ry), s = Math.sin(p.ry);
+      // the ramp is rotated around x to climb, so its forward axis projects by cos(rx)
+      const rx = Math.atan2(p.y - p.startY, 2 * p.halfL);
+      const along = ((x - p.x) * s + (z - p.z) * c) / Math.cos(rx);
+      const u = THREE.MathUtils.clamp((along + p.halfL) / (2 * p.halfL), 0, 1);
+      top = Math.max(top, THREE.MathUtils.lerp(p.startY, p.y, u));
+    } else top = Math.max(top, p.y);
+  }
+  for (const b of deckLayout.bridges) {
+    if (inside(b, x - b.x, z - b.z)) top = Math.max(top, b.y);
+  }
+  for (const d of deckLayout.decks) {
+    const c = Math.cos(d.ry), s = Math.sin(d.ry);
+    // the villa's deck slab sits 0.45 * size along the frame's local +z (the side direction)
+    const cx = d.x + s * 0.45 * d.size, cz = d.z + c * 0.45 * d.size;
+    const dx = x - cx, dz = z - cz;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) <= 2.9 * d.size + margin && Math.abs(lz) <= 3.15 * d.size + margin) {
+      top = Math.max(top, 1.43 * d.size);
+    }
+  }
+  return top;
+}
+
 /** Water villas on a curving jetty, with one larger pavilion at the end. Merged into one mesh per material. */
 function villas() {
   const grain = texture(detailTexture(), positionWorld.xz.mul(0.9).add(positionWorld.y.mul(0.6))).a;
@@ -364,15 +428,16 @@ function villas() {
   const cube = new THREE.BoxGeometry(1, 1, 1);
   const box = (material, x, y, z, sx, sy, sz, ry = 0, rx = 0) => put(material, cube, x, y, z, { sx, sy, sz, ry, rx });
 
-  const start = V(ISLAND.x + ISLAND.r * 0.4, 0, ISLAND.z + ISLAND.r * 0.78);
-  const curve = new THREE.QuadraticBezierCurve3(start, start.clone().add(V(4, 0, 30)), start.clone().add(V(34, 0, 44)));
-  const steps = 34;
-  for (let i = 0; i < steps; i++) {
-    const a = curve.getPoint(i / steps), b = curve.getPoint((i + 1) / steps);
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    const ry = Math.atan2(b.x - a.x, b.z - a.z);
-    box(deck, mid.x, 1.15, mid.z, 1.8, 0.16, a.distanceTo(b) * 1.08, ry);
-    if (i % 2 === 0) for (const s of [-0.75, 0.75]) box(post, mid.x + Math.cos(ry) * s, -0.2, mid.z - Math.sin(ry) * s, 0.17, 2.7, 0.17, ry);
+  const { planks, bridges, decks } = villaLayout();
+  for (const p of planks) {
+    if (p.post) box(post, p.x, -0.2, p.z, 0.17, 2.7, 0.17, p.ry);
+    else if (p.ramp) {
+      // sloping board between the beach and the first level plank
+      const c = Math.cos(p.ry), s = Math.sin(p.ry);
+      const length = p.halfL * 2;
+      const rx = Math.atan2(p.y - p.startY, length);
+      box(deck, p.x, (p.startY + p.y) / 2 - 0.08, p.z, 1.8, 0.16, Math.hypot(length, p.y - p.startY), p.ry, -rx);
+    } else box(deck, p.x, 1.15, p.z, 1.8, 0.16, p.halfL * 2 / 1.08, p.ry);
   }
 
   const roof = roofGeometry(3.5, 3.4, 1.05, 2.5, 5);
@@ -406,19 +471,12 @@ function villas() {
     for (let y = 0.2; y < 1.3; y += 0.27) box(deck, 0, y, 3.75 - (y - 0.55) * 0.18, 0.62, 0.05, 0.12);
   };
 
-  const up = V(0, 1, 0);
-  for (let i = 0; i < 8; i++) {
-    const t = 0.1 + i * 0.1;
-    const p = curve.getPoint(t), tan = curve.getTangent(t);
-    const s = i % 2 ? 1 : -1;
-    const side = V().crossVectors(up, tan).multiplyScalar(s * 5.6);
-    const ry = Math.atan2(side.x, side.z);
-    frame.identity();
-    box(deck, p.x + side.x * 0.42, 1.15, p.z + side.z * 0.42, 1.1, 0.14, 3.6, ry);
-    villa(p.clone().add(side), ry);
+  frame.identity();
+  for (const b of bridges) box(deck, b.x, 1.15, b.z, 1.1, 0.14, 3.6, b.ry);
+  for (const d of decks) {
+    const at = V(d.x, 0, d.z), ry = d.ry, size = d.size;
+    villa(at, ry, size);
   }
-  const end = curve.getPoint(1), tan = curve.getTangent(1);
-  villa(end.clone().addScaledVector(tan, 5), Math.atan2(tan.x, tan.z), 1.65);
 
   const group = new THREE.Group();
   group.name = 'villas';
@@ -827,7 +885,7 @@ export async function createIsland() {
   const group = new THREE.Group();
   group.name = 'island';
   group.add(islandGround(), vegetation(), villas(), beachLounger());
-  for (const isle of ISLETS) group.add(islandGround(isle), vegetation(isle, { palmCount: Math.round(isle.r * 1.1), shrubCount: Math.round(isle.r * 3.4) }));
+  for (const isle of ISLETS) group.add(islandGround(isle), vegetation(isle, { palmCount: Math.round(isle.r * 1.1) }));
 
   const boat = dhoni();
   const mooring = V(34, 0, -45);

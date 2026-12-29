@@ -17,13 +17,15 @@ import { seabed, reefness } from './layout.js';
 import { fbm2 } from '../core/noise.js';
 import { detailTexture } from '../render/surface-detail.js';
 import { oceanU } from '../island/water/Ocean.ts';
-import { ISLAND_WATER_RADIUS, ISLAND_WORLD } from './island-approach.js';
+import { ISLAND_SHALLOW_DEPTH, ISLAND_WATER_RADIUS } from './island-approach.js';
+import { heightLookup } from '../island/world/Terrain.ts';
+import { islandXZ } from '../island/world/placement.ts';
 
 // The baked reef map covers the reef, the island and a wide deep-water rim.
 // Past the map edge the sampler clamps, so the rim is baked as uniform deep
 // water; its inner boundary is a noisy circle (not an axis-aligned box) so no
 // straight line shows in the distant water.
-const MAP = { x0: -260, z0: -360, size: 600, res: 768 };
+export const MAP = { x0: -260, z0: -360, size: 600, res: 768 };
 
 /**
  * Rain on the sea surface: rings spreading from drops landing in ~0.4 m cells (two layers), as a surface slope (xz).
@@ -111,9 +113,10 @@ function polarGrid(rings = 150, segments = 220, inner = 0.04, outer = 2600) {
   return g;
 }
 
-export function createSurface() {
+export function createSurface(islandHf = null, reefMapTex = null) {
+  const islandGroundAt = islandHf ? heightLookup(islandHf) : null;
   const ripples = makeRippleTexture(512);
-  const reefMap = makeReefMap();
+  const reefMap = reefMapTex ?? makeReefMap();
   const offset = uniform(new THREE.Vector2());
   const t = uniforms.time;
 
@@ -145,9 +148,13 @@ export function createSurface() {
 
   const surfaceColor = (bothSides) => Fn(() => {
     const P = positionWorld;
-    // the ported island's own surf owns the sea inside this disc (island-water.js): its island-anchored rings carry
-    // the breakers and the swash sheet that this camera-centred grid is far too coarse to resolve out there
-    Discard(length(P.xz.sub(vec2(ISLAND_WORLD.x, ISLAND_WORLD.z))).lessThan(ISLAND_WATER_RADIUS));
+    // Inside the 950 m island circle, island-water.js draws the shallow band; the coral reef surface
+    // draws the deep water both inside and outside the circle (same mesh, waves, normals, colour).
+    if (islandGroundAt) {
+      const islandLocal = islandXZ(P.xz);
+      const g = islandGroundAt(islandLocal);
+      Discard(g.greaterThan(-ISLAND_SHALLOW_DEPTH).and(length(islandLocal).lessThanEqual(ISLAND_WATER_RADIUS)));
+    }
     const toP = P.sub(cameraPosition);
     const dist = length(toP);
     const I = toP.div(max(dist, 1e-3));
@@ -219,7 +226,11 @@ export function createSurface() {
     const seen = viewportSharedTexture(st).rgb;
 
     // column colour: what the water itself sends up, deeper and bluer off the reef
-    const depthHere = texture(reefMap, mapUV(P.xz)).a.mul(30);
+    const reefDepthHere = texture(reefMap, mapUV(P.xz)).a.mul(30);
+    // Inside the island circle only the deep water (island depth >= ISLAND_SHALLOW_DEPTH) reaches here:
+    // force the same deep reef shading as open water so the 950 m boundary has identical colour/normals.
+    const inIslandCircle = length(islandXZ(P.xz)).lessThanEqual(ISLAND_WATER_RADIUS);
+    const depthHere = select(inIslandCircle, float(30), reefDepthHere);
     const lagoon = mix(color('#35d6d2'), color('#13a8c9'), smoothstep(2.5, 7, depthHere));
     const patches = texture(reefMap, mapUV(P.xz)).rgb;
     const reefShade = smoothstep(0.62, 0.3, dot(patches, vec3(0.33))).mul(smoothstep(9, 6, depthHere));

@@ -21,7 +21,8 @@ import { atmo } from '../sky/Atmosphere';
 import { wetness } from './weatherUniforms';
 import { loadKTX2, placeholderArray, toArray } from '../core/Assets';
 import { coastAt, swash, waterlinePhase, bubbleMask } from '../water/surf';
-import { If, clamp } from '../core/tsl';
+import { If, clamp, Discard } from '../core/tsl';
+import { ISLAND_WATER_RADIUS } from '../../world/island-approach.js';
 
 /** layer order in the arrays (matches scripts/build-assets.ts TERRAIN_LAYERS) */
 const LAYERS = ['sand_dry', 'sand_wet', 'jungle', 'grass', 'dirt', 'rock', 'moss', 'reef'];
@@ -72,6 +73,8 @@ export function createTerrainMaterial(hf: Heightfield) {
   const camL = islandCamera();
   const p = islandPoint(wp);
   const xz = p.xz;
+  // the ported island's terrain (including its underwater seabed) only exists inside the 950 m ownership radius
+  Discard(length(xz).greaterThan(ISLAND_WATER_RADIUS));
   const n = nrm(xz);
   const m0 = texture(hf.mask0Tex, maskUV(xz));
   const m1 = texture(hf.mask1Tex, maskUV(xz));

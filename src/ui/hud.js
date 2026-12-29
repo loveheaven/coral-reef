@@ -130,7 +130,7 @@ export function createHud({ swimmer, audio, overview, anim, time, weather }) {
     const labelView = () => {
       view.setAttribute('aria-label', overview.isActive() ? 'Back to the water' : 'Aerial overview');
       view.setAttribute('aria-pressed', String(overview.isActive()));
-      view.title = `${overview.isActive() ? 'Back to the water' : 'Aerial overview'} (V) · drag look · WASD pan · wheel or +/- zoom`;
+      view.title = `${overview.isActive() ? 'Back to the water' : 'Aerial overview'} (V) · drag look · WASD fly · E/C up/down · wheel or +/- zoom`;
     };
     labelView();
     view.type = 'button';

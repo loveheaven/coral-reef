@@ -60,7 +60,7 @@ const ENV_GAIN = 1.0;
 
 const zeroProbe = () => [0, 0, 0];
 
-export async function createProjectIsland({ renderer, scene, camera, post, lowQuality = false, onStatus = () => {} }) {
+export async function createProjectIsland({ renderer, scene, camera, post, lowQuality = false, reefMap = null, onStatus = () => {} }) {
   onStatus('Shaping the far island');
   // On a phone (coral-reef's low quality) the far island uses a lighter scatter and shorter tree draw distance too.
   if (lowQuality) {
@@ -190,6 +190,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   const localCam = createLocalCamera();
   const envMaterials = [];
   let lastEnvTex = null;
+  let wasUnderwater = false;
   const assignEnv = (tex, exposure) => {
     const scale = exposure * ENV_GAIN;
     for (const m of materials) {
@@ -350,8 +351,22 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
 
     const wdir = wetness.windDir.value;
     sky.setDrift(wdir.x, wdir.y, time, tod.hour);
-    sky.update(dt, scene, pendingForce);
+
+    applyCoralTime(sunRatio, moonUp);
+
+    // The island is a surface world: hidden while the camera is under water (like coral-reef's own island).
+    // The climate bridge above (time uniforms, weather, sun, optics, grade) must keep running under water,
+    // because it drives the reef's water colours, waves, sky and lightning; the island's own rendering work
+    // (sky LUTs/PMREM/terrain shadow, CDLOD and instance streaming, village/birds/spray animation) does not.
+    const underwater = cam.position.y <= -1.6;
+    const surfaced = wasUnderwater && !underwater;
+    wasUnderwater = underwater;
+    group.visible = !underwater;
+    if (underwater && !pendingForce) return;
+
+    const force = pendingForce || surfaced;
     pendingForce = false;
+    sky.update(dt, scene, force);
     scene.environment = null;
     const envTex = sky.envRT ? sky.envRT.texture : null;
     if (envTex && envTex !== lastEnvTex) {
@@ -361,11 +376,8 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     const envScale = exposure * ENV_GAIN;
     for (const m of envMaterials) m.envMapIntensity = (m.userData?.envWeight ?? 1) * envScale;
     river.setEnvironmentScale(envScale);
-
-    applyCoralTime(sunRatio, moonUp);
-
-    // the island is a surface world: hidden while the camera is under water (like coral-reef's own island)
-    group.visible = cam.position.y > -1.6;
+    // a time/weather change made under water still refreshes the sky, without streaming the hidden island
+    if (underwater) return;
 
     updateLocalCamera(localCam, cam);
     terrain.update(localCam, ISLAND_Q.shadowFar);

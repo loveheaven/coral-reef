@@ -3,8 +3,7 @@
 // Keyboard, mouse and touch all end up as the same few numbers in `input`.
 import * as THREE from 'three/webgpu';
 import { waveHeight } from '../world/waves.js';
-import { seabed, ISLAND } from '../world/layout.js';
-import { islandShore } from '../world/island.js';
+import { seabed } from '../world/layout.js';
 import { clamp, mix } from '../core/noise.js';
 
 const CENTRE = { x: -6, z: -14 };
@@ -44,7 +43,18 @@ export function coralHeights(colonies) {
   };
 }
 
-export function createSwimmer({ camera, element, colonies, coralTop = coralHeights(colonies) }) {
+/**
+ * islandGround(x, z): height of walkable land in world coordinates, or -Infinity over water.
+ * islandWaterLevel(x, z, time): height of the sea surface out there (the ported island has its own surf).
+ */
+export function createSwimmer({
+  camera, element, colonies, coralTop = coralHeights(colonies),
+  islandGround = () => -Infinity, islandWaterLevel = null,
+}) {
+  const groundAt = islandGround;
+  const waterAt = islandWaterLevel || ((x, z, time) => waveHeight(x, z, time));
+  const EYE_HEIGHT = 1.65;
+  const WALK_SPEED = 4.4, WALK_SPRINT = 7.4;
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
   const touchMove = { x: 0, y: 0 };
@@ -61,6 +71,7 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
   let yaw = 0, pitch = 0, wantYaw = 0, wantPitch = 0, roll = 0;
   let state = 'under';
   let held = true; // fixed shot: nothing moves until the player does something
+  let initialPose = true; // setPose holds a fixed shot, so the first look/click must not switch state
   let stroke = 0, breath = 3.5, sinceLook = 10, levelling = 0, fovKick = 0, stateAge = 10;
 
   function lookFrom(from, to) {
@@ -78,7 +89,9 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     roll = 0;
     dolly = wantDolly = 0;
     held = true;
-    state = from[1] > 0.05 ? 'float' : 'under';
+    const g = groundAt(from[0], from[2]);
+    state = Number.isFinite(g) && from[1] > g + EYE_HEIGHT * 0.6 ? 'walk' : from[1] > 0.05 ? 'float' : 'under';
+    initialPose = true;
     apply(0);
     emit('teleport', { under: state === 'under' });
   }
@@ -248,9 +261,54 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
 
   function step(dt, time) {
     stateAge += dt;
-    const wy = waveHeight(position.x, position.z, time);
+    const wy = waterAt(position.x, position.z, time);
+    const ground = groundAt(position.x, position.z);
     forward.set(0, 0, -1).applyEuler(euler.set(pitch, yaw, 0));
     right.set(1, 0, 0).applyEuler(euler.set(0, yaw, 0));
+
+    // ---------- walking on dry land (ported island or the reef islet) ----------
+    if (state === 'walk') {
+      // Walk horizontally in the direction you are looking (pitch controls how far ahead you aim, not flight).
+      if (!Number.isFinite(ground)) {
+        // just stepped off dry land into the sea
+        setState('float');
+        position.y = Math.max(position.y, wy + CLEAR);
+        velocity.y = 0;
+        return 0;
+      }
+      const horiz = Math.hypot(forward.x, forward.z) || 1;
+      const fx = forward.x / horiz, fz = forward.z / horiz;
+      const speed = input.boost ? WALK_SPRINT : WALK_SPEED;
+      wish.set(0, 0, 0);
+      wish.x = fx * input.forward + right.x * input.strafe * 0.8;
+      wish.z = fz * input.forward + right.z * input.strafe * 0.8;
+      if (wish.lengthSq() > 1) wish.normalize();
+      const accel = wish.lengthSq() > 0.01 ? 10 : 12;
+      velocity.x += (wish.x * speed - velocity.x) * (1 - Math.exp(-accel * dt));
+      velocity.z += (wish.z * speed - velocity.z) * (1 - Math.exp(-accel * dt));
+      position.x += velocity.x * dt;
+      position.z += velocity.z * dt;
+      const g2 = groundAt(position.x, position.z);
+      if (!Number.isFinite(g2) || g2 < wy - 0.55) {
+        // the shore drops into water again: slip back into a float, keeping your momentum
+        setState('float');
+        position.y = Math.max(position.y, wy + CLEAR);
+        velocity.y = 0;
+      } else {
+        // a boardwalk/rock lip can step up ~0.4 m from the sand; lift onto it rather than clipping through
+        position.y = damp(position.y, g2 + EYE_HEIGHT, 12, dt);
+        velocity.y = 0;
+      }
+      return Math.min(1, Math.hypot(velocity.x, velocity.z) / WALK_SPEED);
+    }
+    // wading ashore: once the sand rises to your chest, step out onto the land
+    if (state !== 'under' && ground > wy - 0.35 && position.y < ground + EYE_HEIGHT + 0.55 && position.y > wy - 0.1) {
+      setState('walk');
+      position.y = ground + EYE_HEIGHT;
+      velocity.y = 0;
+      return 0;
+    }
+
     const surface = state === 'float';
     if (surface) forward.y = 0, forward.normalize();
     wish.set(0, 0, 0)
@@ -324,44 +382,15 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
 
     // ---------- the edges of the world ----------
     if (position.y < wy - 0.02) {
-      const floor = Math.max(seabed(position.x, position.z) + 0.65, coralTop(position.x, position.z) + 0.36);
+      const islandFloor = Number.isFinite(ground) ? ground + 0.65 : -Infinity;
+      const floor = Math.max(seabed(position.x, position.z) + 0.65, coralTop(position.x, position.z) + 0.36, islandFloor);
       if (position.y < floor) {
-        position.y = damp(position.y, Math.min(floor, -0.6), 7, dt);
+        position.y = damp(position.y, Math.min(floor, Math.max(-0.6, islandFloor)), 7, dt);
         if (velocity.y < 0) velocity.y *= Math.exp(-8 * dt);
       }
       if (position.y < -14) { position.y = -14; velocity.y = Math.max(0, velocity.y); }
     }
-    const ox = position.x - CENTRE.x, oz = position.z - CENTRE.z;
-    const away = Math.hypot(ox, oz);
-    // A corridor toward the island lets you swim to its beach; elsewhere the
-    // gentle current keeps you over the reef.
-    const toIslandX = ISLAND.x - CENTRE.x, toIslandZ = ISLAND.z - CENTRE.z;
-    const toIsland = Math.hypot(toIslandX, toIslandZ);
-    const alongIsland = (ox * toIslandX + oz * toIslandZ) / toIsland;
-    const acrossIsland = Math.abs((ox * toIslandZ - oz * toIslandX) / toIsland);
-    const islandCorridor = alongIsland > 0 && acrossIsland < 58;
-    const limit = islandCorridor ? toIsland : state === 'under' ? 54 : 68;
-    if (away > limit) {
-      // a gentle current brings you back
-      const push = Math.min(4, (away - limit) * 0.8) * dt;
-      velocity.x -= (ox / away) * push;
-      velocity.z -= (oz / away) * push;
-      if (!islandCorridor && away > limit + 12) { position.x = CENTRE.x + (ox / away) * (limit + 12); position.z = CENTRE.z + (oz / away) * (limit + 12); }
-    }
-
-    // stop at the island's waterline instead of swimming onto the beach
-    const ix = position.x - ISLAND.x, iz = position.z - ISLAND.z;
-    const dIsland = Math.hypot(ix, iz);
-    if (dIsland > 0.001) {
-      const keepOut = islandShore(Math.atan2(iz, ix)) + 1.5;
-      if (dIsland < keepOut) {
-        const ux = ix / dIsland, uz = iz / dIsland;
-        position.x = ISLAND.x + ux * keepOut;
-        position.z = ISLAND.z + uz * keepOut;
-        const inward = velocity.x * ux + velocity.z * uz;
-        if (inward < 0) { velocity.x -= ux * inward; velocity.z -= uz * inward; }
-      }
-    }
+    // No invisible reef boundary or island keep-out: you can swim continuously to the ported island.
 
     // exhale now and then
     if (state === 'under') {
@@ -400,6 +429,13 @@ export function createSwimmer({ camera, element, colonies, coralTop = coralHeigh
     update(dt, time, baseFov) {
       readInput();
       if (held || dt <= 0) return;
+      if (initialPose) {
+        // sync the physics state with the held pose before the first movement
+        initialPose = false;
+        const g = groundAt(position.x, position.z);
+        const wy = waterAt(position.x, position.z, time);
+        state = Number.isFinite(g) && position.y > g + EYE_HEIGHT * 0.6 ? 'walk' : position.y > wy + 0.05 ? 'float' : 'under';
+      }
       sinceLook += dt;
       wantYaw -= input.turn * 1.7 * dt;
 

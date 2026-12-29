@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { vec2, vec3, cameraPosition, type N } from '../core/tsl';
 
-export const ISLAND_PLACEMENT = { x: 1100, z: -250 };
+export const ISLAND_PLACEMENT = { x: 1100, z: -260 };
 
 /** world xz -> island-local xz (as a TSL vec2: placement offset minus world xz) */
 export function islandXZ(worldXZ: N): N {

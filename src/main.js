@@ -9,7 +9,7 @@ import { createLights } from './render/lights.js';
 import { createPost } from './render/post.js';
 import { createTerrain } from './world/terrain.js';
 import { backgroundNode } from './world/sky.js';
-import { createSurface } from './world/surface.js';
+import { createSurface, makeReefMap } from './world/surface.js';
 import { createReef } from './world/reef.js';
 import { createAnemones } from './world/anemone.js';
 import { createSchools } from './life/schools.js';
@@ -25,13 +25,17 @@ import { createGlbPeople } from './world/glb-people.js';
 import { createJellyfish } from './life/jellyfish.js';
 import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
-import { ISLAND } from './world/layout.js';
+import { ISLAND, seabed } from './world/layout.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
 import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
 import { createHud } from './ui/hud.js';
 import { createProjectIsland, TIME_PRESETS, WEATHER_PRESETS } from './world/project-island.js';
+
 import { createIslandWater } from './world/island-water.js';
+import { createReefMarker } from './world/reef-marker.js';
+import { islandGroundAt, islandDeckAt } from './world/island.js';
+import { toIslandLocal } from './island/world/placement.ts';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
 const loader = document.getElementById('loader');
@@ -131,10 +135,6 @@ async function main() {
   scene.add(jellyfish.group);
   systems.push(jellyfish);
 
-  const surface = createSurface();
-  scene.add(surface.mesh);
-  systems.push(surface);
-
   const post = createPost({
     renderer, scene, camera, causticTexture: caustics.texture, beamSteps: quality.beamSteps, samples: Number(new URLSearchParams(location.search).get('samples')) || quality.msaa,
     show: FLAGS.show,
@@ -142,18 +142,37 @@ async function main() {
 
   // The island from the island project (replacing the islet at 285, 120) with its time-of-day and weather systems.
   if (status) status.textContent = 'Raising the far island…';
+  const reefMap = makeReefMap();
   const projectIsland = await createProjectIsland({
-    renderer, scene, camera, post, lowQuality: qualityName === 'low',
+    renderer, scene, camera, post, lowQuality: qualityName === 'low', reefMap,
     onStatus: (msg) => { if (status) status.textContent = msg + '…'; },
   });
   // (the island's Sky sets scene.backgroundNode to its pure sky; the reef's background also draws the water below
   // the waterline)
   scene.backgroundNode = backgroundNode;
-  // The island's own sea surface: its surf, swash and lagoon colour replace the reef surface inside its disc.
+  // The island Ocean shader paints all deep water; surface.js paints the coral reef shallows outside the 950 m
+  // circle, and island-water.js paints the island's shallow band inside it.
+  const surface = createSurface(projectIsland.hf, reefMap);
+  scene.add(surface.mesh);
+  systems.push(surface);
   const islandWater = createIslandWater({ hf: projectIsland.hf, lowQuality: qualityName === 'low' });
   scene.add(islandWater.mesh);
+  // red 2px marker ring on the sea surface around the reef life zone (corals, turtle, jellyfish)
+  const reefMarker = createReefMarker();
+  scene.add(reefMarker.mesh);
+  systems.push(reefMarker);
 
-  const swimmer = createSwimmer({ camera, element: canvas, coralTop });
+  // Walkable land anywhere in the scene: both islands. Returns -Infinity over water.
+  // Heightfield.height returns -70 outside the baked 2048 m square and negative slopes offshore;
+  // neither is walkable ground, so only dry land (and the shallow wading edge) counts.
+  const islandGround = (x, z) => {
+    const reef = islandGroundAt(x, z);
+    const [lx, lz] = toIslandLocal(x, z);
+    const ported = projectIsland.hf.height(lx, lz);
+    const g = Math.max(reef, ported, islandDeckAt(x, z));
+    return g > -0.6 ? g : -Infinity;
+  };
+  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround });
   senses.listen(swimmer);
   const breach = createBreach({ swimmer, particles, post, renderer, camera, world });
   const audio = createLiveAudio({ swimmer, camera, fishes });
@@ -171,10 +190,12 @@ async function main() {
   };
   let overviewMix = 0;
   const upAxis = new THREE.Vector3(0, 1, 0);
+  // Free flying overview (like Island's free mode): WASD moves the camera/target, E/C changes altitude,
+  // pointer look rotates, wheel zooms; nothing is clamped so any part of the ported island is reachable.
   const aerialTarget = new THREE.Vector3(15, 0, -45);
-  const aerialOffset = new THREE.Vector3(-85, 78, 140);
+  const aerialPosition = aerialTarget.clone().add(new THREE.Vector3(-85, 78, 140));
+  const aerialOffset = aerialPosition.clone().sub(aerialTarget);
   let aerialRadius = aerialOffset.length();
-  const aerialPosition = new THREE.Vector3();
   let aerialYaw = Math.atan2(aerialOffset.x, aerialOffset.z);
   let aerialPitch = Math.asin(aerialOffset.y / aerialRadius);
   let overviewDrag = null;
@@ -182,7 +203,20 @@ async function main() {
   const overviewLook = (dx, dy) => {
     if (!overview) return;
     aerialYaw -= dx * 0.0032;
-    aerialPitch = Math.max(0.05, Math.min(1.3, aerialPitch + dy * 0.0032));
+    aerialPitch = Math.max(-1.2, Math.min(1.3, aerialPitch + dy * 0.0032));
+  };
+  // Zoom by dollying along the view ray: aerialTarget stays anchored, so + / -, wheel and pinch
+  // really enlarge/shrink the reef instead of only changing an unused look-ahead distance.
+  const overviewZoom = (factor) => {
+    const next = Math.max(22, Math.min(260, aerialRadius * factor));
+    const delta = aerialRadius - next;
+    if (!Number.isFinite(delta) || Math.abs(delta) < 1e-6) return;
+    const sy = Math.sin(aerialYaw), cy = Math.cos(aerialYaw);
+    const cp = Math.cos(aerialPitch), sp = Math.sin(aerialPitch);
+    aerialPosition.x += -sy * cp * delta;
+    aerialPosition.y += -sp * delta;
+    aerialPosition.z += -cy * cp * delta;
+    aerialRadius = next;
   };
   // One finger turns the overview; two fingers are left to the swimmer's pan and pinch.
   canvas.addEventListener('pointerdown', (e) => {
@@ -216,14 +250,14 @@ async function main() {
   addEventListener('pointercancel', overviewLift);
   swimmer.on((type, data) => {
     if (type === 'pinch' && overview) {
-      aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-data.delta * 1.2)));
+      overviewZoom(Math.exp(-data.delta * 1.2));
     }
   });
   // Wheel / trackpad scroll zooms the overview; WASD pans the aim point.
   canvas.addEventListener('wheel', (e) => {
     if (!overview) return;
     e.preventDefault();
-    aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(e.deltaY * 0.0009)));
+    overviewZoom(Math.exp(e.deltaY * 0.0009));
   }, { passive: false });
   // Keyboard zoom for the overview: + / = zooms in, - zooms out.
   const zoomKeys = new Set();
@@ -240,6 +274,7 @@ async function main() {
   const swimQuaternion = new THREE.Quaternion();
   const aerialQuaternion = new THREE.Quaternion();
   const aerialMatrix = new THREE.Matrix4();
+  let overviewInitialized = false;
   // Time and weather are independent manual choices; neither cycles automatically.
   let timePreset = 1;
   const timeState = {
@@ -300,31 +335,53 @@ async function main() {
     const zoomDir = Math.max(-1, Math.min(1,
       (zoomKeys.has('in') ? 1 : 0) - (zoomKeys.has('out') ? 1 : 0)));
     if (zoomDir && !overview) swimZoom = Math.max(0.5, Math.min(1.35, swimZoom * Math.exp(-zoomDir * 1.2 * realDt)));
+    // Enter at the classic high aerial overview, then fly freely from there with WASD / E/C.
+    if (overview && !overviewInitialized) {
+      aerialTarget.set(15, 0, -45);
+      aerialPosition.set(-70, 78, 95);
+      aerialOffset.copy(aerialPosition).sub(aerialTarget);
+      aerialRadius = aerialOffset.length();
+      aerialYaw = Math.atan2(aerialOffset.x, aerialOffset.z);
+      aerialPitch = Math.asin(aerialOffset.y / aerialRadius);
+      overviewInitialized = true;
+    }
+    if (!overview) overviewInitialized = false;
     // you move first: the fish, the turtle and the culling all react to where you are
     swimmer.update(realDt, world.time, baseFov * swimZoom);
     if (overview || overviewMix > 0.001) {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
     }
-    // ArrowLeft / ArrowRight orbit the overview around the reef, like turning in the water.
-    // WASD pans the aim point so you can drift over the island, and the wheel zooms in.
+    // Free flight: WASD moves forward/right along the view, E/C rises and descends,
+    // ArrowLeft/Right turns, wheel zooms by changing the look-ahead distance.
     if (overview) {
       aerialYaw -= swimmer.input.turn * 1.2 * realDt;
-      if (zoomDir) aerialRadius = Math.max(22, Math.min(260, aerialRadius * Math.exp(-zoomDir * 1.4 * realDt)));
-      const f = swimmer.input.forward, s = swimmer.input.strafe;
-      if (f || s) {
-        const sinY = Math.sin(aerialYaw), cosY = Math.cos(aerialYaw);
-        const speed = 16 * (aerialRadius / 180) * realDt;
-        aerialTarget.x = Math.max(-150, Math.min(160, aerialTarget.x + (-sinY * f + cosY * s) * speed));
-        aerialTarget.z = Math.max(-180, Math.min(160, aerialTarget.z + (-cosY * f - sinY * s) * speed));
+      if (zoomDir) overviewZoom(Math.exp(-zoomDir * 1.4 * realDt));
+      const f = swimmer.input.forward, s = swimmer.input.strafe, r = swimmer.input.rise;
+      const speed = swimmer.input.boost ? 90 : 18;
+      const sinY = Math.sin(aerialYaw), cosY = Math.cos(aerialYaw);
+      const cosP = Math.cos(aerialPitch), sinP = Math.sin(aerialPitch);
+      // aerialPitch is the camera's elevation above its aim point (as in the original overview):
+      // positive pitch looks DOWN at the reef, so forward.y is -sinP.
+      const fx = -sinY * cosP, fy = -sinP, fz = -cosY * cosP;
+      const rx = cosY, rz = -sinY;
+      const move = new THREE.Vector3(fx * f + rx * s, fy * f + r, fz * f + rz * s);
+      if (move.lengthSq() > 1) move.normalize();
+      aerialPosition.addScaledVector(move, speed * realDt);
+      // stay above the seabed / island ground: never let C fly through the reef or terrain
+      const g = islandGround(aerialPosition.x, aerialPosition.z);
+      const floor = Math.max(seabed(aerialPosition.x, aerialPosition.z) + 0.65, coralTop(aerialPosition.x, aerialPosition.z) + 0.36, Number.isFinite(g) ? g + 1.65 : -Infinity);
+      if (aerialPosition.y < floor) {
+        aerialPosition.y = floor;
+        // moving down into the floor: stop the descent instead of sliding along the ground
+        if (f * fy + r < 0) {
+          aerialPosition.x -= move.x * speed * realDt;
+          aerialPosition.z -= move.z * speed * realDt;
+        }
       }
+      aerialPosition.y = Math.min(650, aerialPosition.y);
+      aerialTarget.copy(aerialPosition).addScaledVector(new THREE.Vector3(fx, fy, fz), aerialRadius);
     }
-    const cosPitch = Math.cos(aerialPitch);
-    aerialPosition.set(
-      aerialTarget.x + Math.sin(aerialYaw) * cosPitch * aerialRadius,
-      aerialTarget.y + Math.sin(aerialPitch) * aerialRadius,
-      aerialTarget.z + Math.cos(aerialYaw) * cosPitch * aerialRadius,
-    );
     aerialMatrix.lookAt(aerialPosition, aerialTarget, upAxis);
     aerialQuaternion.setFromRotationMatrix(aerialMatrix);
     overviewMix += ((overview ? 1 : 0) - overviewMix) * (1 - Math.exp(-realDt * 3.5));
@@ -388,7 +445,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
-    projectIsland, islandWater, timeState, weatherState,
+    projectIsland, islandWater, reefMarker, timeState, weatherState, overviewState, islandGround,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {

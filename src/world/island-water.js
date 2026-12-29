@@ -19,7 +19,7 @@ import { uniforms } from '../render/optics.js';
 import { makeRippleTexture } from '../render/textures.js';
 import { skyColor } from './sky.js';
 import { waveHeightNode } from './waves.js';
-import { ISLAND_WATER_INNER, ISLAND_WATER_RADIUS } from './island-approach.js';
+import { ISLAND_WATER_INNER, ISLAND_WATER_RADIUS, ISLAND_SHALLOW_DEPTH } from './island-approach.js';
 
 /**
  * Ring radii in island-local metres. The rings crowd across the shoreline band (~700-960 m out), so the breakers
@@ -29,8 +29,9 @@ function ringRadii(low) {
   const radii = [];
   const push = (from, to, step) => { for (let r = from; r < to; r += step) radii.push(r); };
   push(ISLAND_WATER_INNER, 700, low ? 22 : 10);
-  push(700, 960, low ? 7 : 3.5);
-  push(960, ISLAND_WATER_RADIUS, low ? 16 : 10);
+  const denseEnd = Math.min(960, ISLAND_WATER_RADIUS);
+  push(700, denseEnd, low ? 7 : 3.5);
+  push(denseEnd, ISLAND_WATER_RADIUS, low ? 16 : 10);
   radii.push(ISLAND_WATER_RADIUS);
   return radii;
 }
@@ -96,6 +97,10 @@ export function createIslandWater({ hf, lowQuality = false }) {
   const colorNode = Fn(() => {
     const xz = positionLocal.xz;
     const ground = heightAt(xz);
+    // the island's own surface draws only its shallow band inside the 950 m circle; deeper water is drawn by
+    // the island Ocean shader (all deep water, inside and outside the circle).
+    Discard(ground.lessThanEqual(-ISLAND_SHALLOW_DEPTH));
+    Discard(length(xz).greaterThan(ISLAND_WATER_RADIUS));
     const c = coastAt(hf, xz);
     const w = waves(c);
     const sw = swash(c, w);
@@ -153,7 +158,9 @@ export function createIslandWater({ hf, lowQuality = false }) {
 
     // ---- light scattered by the water itself: turquoise over the lagoon silt, navy past the drop-off
     const lagoon = smoothstep(14, 4, column);
-    const deep = mix(mix(vec3(0.0026, 0.0145, 0.032), vec3(0.008, 0.075, 0.085), lagoon), vec3(0.011, 0.017, 0.014), storm.mul(0.85));
+    // deep water scatters the same brighter blue as the coral reef's deep sea (#06439b in linear) instead of the
+    // old dark navy, so the shallow band's outer edge meets surface.js deep water without a dark band
+    const deep = mix(mix(vec3(0.0018, 0.0561, 0.3278), vec3(0.008, 0.075, 0.085), lagoon), vec3(0.011, 0.017, 0.014), storm.mul(0.85));
     const inscat = deep.mul(float(1).sub(exp(path.mul(mix(-0.12, -0.3, lagoon))))).mul(day);
     const body = mix(bed.add(inscat), vec3(0.22, 0.33, 0.32).mul(day), aer.mul(0.55));
 
@@ -166,9 +173,19 @@ export function createIslandWater({ hf, lowQuality = false }) {
     const foamCol = vec3(0.86, 0.88, 0.88).mul(day);
     let outCol = mix(body, sky, F).add(uniforms.sunDisc.mul(sparkle));
     outCol = mix(outCol, foamCol, foam);
-    // blend into the reef's own deep water at the ring's outer edge
-    const edge = smoothstep(ISLAND_WATER_RADIUS - 130, ISLAND_WATER_RADIUS - 4, length(xz));
-    outCol = mix(outCol, color('#06439b').mul(day), edge);
+    // Converge to the reef's own deep-sea shading (surface.js fromAboveBase) before the shallow band ends,
+    // so the handoff to surface.js has no visible seam.
+    const rough = smoothstep(18, 320, camDist);
+    const Fr = min(float(0.02).add(pow(float(1).sub(NdotV), 5).mul(0.98)), mix(float(1), float(0.42), rough));
+    const skyR = skyColor(normalize(vec3(refl.x, refl.y.abs().add(rough.mul(0.16)), refl.z)));
+    const sparkR = pow(max(dot(N0, H), 0), 900).mul(60).add(pow(max(dot(N0, H), 0), 120).mul(0.5));
+    const reefOver = mix(color('#06439b').mul(day), skyR, Fr).add(uniforms.sunDisc.mul(sparkR));
+    const aerial = float(1).sub(exp(camDist.mul(-0.00048)));
+    const reefDeep = mix(reefOver, color('#b9d6ee').mul(day), aerial);
+    // Converge to reefDeep only in the outer 50 m ring (900-948 m) so the island-water edge matches
+    // surface.js deep water across the 950 m ownership boundary.
+    const radialMix = smoothstep(ISLAND_WATER_RADIUS - 50, ISLAND_WATER_RADIUS - 2, length(xz));
+    outCol = mix(outCol, reefDeep, radialMix);
     const dbg = select(islandWaterDebug.equal(2), vec3(c.d.div(100)), select(islandWaterDebug.equal(3), vec3(column.div(30)), vec3(foam)));
     outCol = mix(outCol, dbg, select(islandWaterDebug.greaterThan(0.5), float(1), float(0)));
     return vec4(outCol, 1);
