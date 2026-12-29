@@ -13,7 +13,7 @@ import { uniforms, waterColor } from '../render/optics.js';
 import { makeRippleTexture } from '../render/textures.js';
 import { waveNode, waveHeightNode } from './waves.js';
 import { skyColor } from './sky.js';
-import { seabed, reefness } from './layout.js';
+import { seabed, reefness, ISLAND } from './layout.js';
 import { fbm2 } from '../core/noise.js';
 import { detailTexture } from '../render/surface-detail.js';
 import { oceanU } from '../island/water/Ocean.ts';
@@ -80,7 +80,15 @@ export function makeReefMap() {
       if (rIsland < ISLAND_WATER_RADIUS + 140) {
         const wav = fbm2(x * 0.014 + 11.3, z * 0.014 - 4.7, 3) * 0.5 + 0.5;
         const edge = ISLAND_WATER_RADIUS + wav * 90;
-        const islandDeep = 1 - THREE.MathUtils.smoothstep(rIsland, edge, edge + 45);
+        let islandDeep = 1 - THREE.MathUtils.smoothstep(rIsland, edge, edge + 45);
+        // Keep the very shallow turquoise collar around the coral island itself: it sits just outside the
+        // 950 m circle, so the deep reach must not swallow it. The protection edge is noise-warped too.
+        const dCoral = Math.hypot(x - ISLAND.x, z - ISLAND.z);
+        const coralEdge = ISLAND.r + 34; // outer edge of the coral island's shoal ring (~84 m)
+        if (dCoral < coralEdge + 30) {
+          const wob = fbm2(x * 0.05 + 7.1, z * 0.05 - 3.3, 2) * 8;
+          islandDeep *= THREE.MathUtils.smoothstep(dCoral, coralEdge + wob - 6, coralEdge + wob + 12);
+        }
         rim = Math.max(rim, islandDeep);
       }
       c.lerp(deep, rim);
@@ -243,7 +251,9 @@ export function createSurface(islandHf = null, reefMapTex = null) {
     const reefDepthHere = texture(reefMap, mapUV(P.xz)).a.mul(30);
     // Inside the island circle only the island's deep water (heightmap depth >= ISLAND_SHALLOW_DEPTH) reaches
     // here, and it keeps its real heightmap depth instead of reefMap (whose far field is shallow reef sand).
-    const depthHere = islandDepth ? select(inIslandCircle, islandDepth, reefDepthHere) : reefDepthHere;
+    // Inside the circle the island's shallow band ends at 14 m; go straight to full deep there (no 14-19 m tint mix).
+    const islandDeepDepth = islandDepth ? max(islandDepth, float(19)) : null;
+    const depthHere = islandDeepDepth ? select(inIslandCircle, islandDeepDepth, reefDepthHere) : reefDepthHere;
     const lagoon = mix(color('#35d6d2'), color('#13a8c9'), smoothstep(2.5, 7, depthHere));
     const patches = texture(reefMap, mapUV(P.xz)).rgb;
     const reefShade = smoothstep(0.62, 0.3, dot(patches, vec3(0.33))).mul(smoothstep(9, 6, depthHere));
