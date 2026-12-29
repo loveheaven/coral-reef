@@ -120,9 +120,6 @@ async function main() {
   scene.add(glbFauna.group);
   systems.push(glbFauna);
 
-  const glbPalms = await createGlbPalms();
-  scene.add(glbPalms.group);
-
   const glbCrabs = await createGlbCrabs();
   scene.add(glbCrabs.group);
   systems.push(glbCrabs);
@@ -157,6 +154,10 @@ async function main() {
   systems.push(surface);
   const islandWater = createIslandWater({ hf: projectIsland.hf, lowQuality: qualityName === 'low' });
   scene.add(islandWater.mesh);
+
+  // Imported beach palms reuse the ported island's coconut.glb (shared KTX2 + meshopt assets).
+  const glbPalms = await createGlbPalms();
+  scene.add(glbPalms.group);
 
   // Walkable land anywhere in the scene: both islands. Returns -Infinity over water.
   // Heightfield.height returns -70 outside the baked 2048 m square and negative slopes offshore;

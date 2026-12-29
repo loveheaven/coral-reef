@@ -82,10 +82,9 @@ and write a hashed GLB plus `nathan-report.json` under `model/runtime/`. Upload
 this object before deployment. The full 8K desktop source remains in Git;
 geometry, skeleton and animation are preserved; only the texture is resized.
 
-The Git palm model uses lossless WebP for eight textures and retains the original
-leaf-color PNG to preserve every RGBA pixel. Dev/build run `pnpm assets:palm`
-to stage its hashed GLB and `palm-report.json` in `model/runtime/`. Upload the
-hashed object before deployment; keep the legacy R2 palm key for old pages.
+The four imported beach/villa palms now reuse the ported island's own
+`public/island/assets/veg/palms/coconut.glb` variants (meshopt + KTX2), sharing
+its loader/cache; `model/palm.glb` and the `assets:palm` staging step were removed.
 
 A push to `main` builds the site and publishes it to GitHub Pages
 ([workflow](.github/workflows/pages.yml)).
