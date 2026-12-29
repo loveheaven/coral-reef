@@ -392,6 +392,30 @@ export function islandDeckAt(x, z) {
   return top;
 }
 
+/** Distance (m) from (x, z) to the nearest jetty plank, bridge or villa deck footprint; 0 inside one. */
+export function villaFootprintDistance(x, z) {
+  if (!deckLayout) deckLayout = villaLayout();
+  if (x < 60 || x > 190 || z < -175 || z > 0) return Infinity;
+  let best = Infinity;
+  const rectDist = (cx, cz, ry, hx, hz) => {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    const dx = x - cx, dz = z - cz;
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    const ox = Math.max(Math.abs(lx) - hx, 0), oz = Math.max(Math.abs(lz) - hz, 0);
+    return Math.hypot(ox, oz);
+  };
+  for (const p of deckLayout.planks) {
+    if (p.post) continue;
+    best = Math.min(best, rectDist(p.x, p.z, p.ry, p.halfW, p.halfL));
+  }
+  for (const b of deckLayout.bridges) best = Math.min(best, rectDist(b.x, b.z, b.ry, b.halfW, b.halfL));
+  for (const d of deckLayout.decks) {
+    const c = Math.cos(d.ry), s = Math.sin(d.ry);
+    best = Math.min(best, rectDist(d.x + s * 0.45 * d.size, d.z + c * 0.45 * d.size, d.ry, 2.9 * d.size, 3.15 * d.size));
+  }
+  return best;
+}
+
 /** Water villas on a curving jetty, with one larger pavilion at the end. Merged into one mesh per material. */
 function villas() {
   const grain = texture(detailTexture(), positionWorld.xz.mul(0.9).add(positionWorld.y.mul(0.6))).a;

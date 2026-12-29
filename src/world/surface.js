@@ -20,6 +20,7 @@ import { oceanU } from '../island/water/Ocean.ts';
 import { ISLAND_SHALLOW_DEPTH, ISLAND_WATER_RADIUS } from './island-approach.js';
 import { heightLookup } from '../island/world/Terrain.ts';
 import { ISLAND_PLACEMENT, islandXZ } from '../island/world/placement.ts';
+import { villaFootprintDistance } from './island.js';
 
 // The baked reef map covers the reef, the island and a wide deep-water rim.
 // Past the map edge the sampler clamps, so the rim is baked as uniform deep
@@ -88,6 +89,13 @@ export function makeReefMap() {
         if (dCoral < coralEdge + 30) {
           const wob = fbm2(x * 0.05 + 7.1, z * 0.05 - 3.3, 2) * 8;
           islandDeep *= THREE.MathUtils.smoothstep(dCoral, coralEdge + wob - 6, coralEdge + wob + 12);
+        }
+        // Keep the reef map around the water villas/jetty unchanged too: the houses stand on stilts over
+        // the shallow shelf and must not end up over deep water. Fade the deep reach out near their decks.
+        const dv = villaFootprintDistance(x, z);
+        if (dv < 40) {
+          const wobV = fbm2(x * 0.06 + 2.1, z * 0.06 - 5.5, 2) * 5;
+          islandDeep *= THREE.MathUtils.smoothstep(dv + wobV, 4, 18);
         }
         rim = Math.max(rim, islandDeep);
       }
