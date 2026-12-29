@@ -92,10 +92,12 @@ export function makeReefMap() {
         }
         // Keep the reef map around the water villas/jetty unchanged too: the houses stand on stilts over
         // the shallow shelf and must not end up over deep water. Fade the deep reach out near their decks.
-        const dv = villaFootprintDistance(x, z);
-        if (dv < 40) {
-          const wobV = fbm2(x * 0.06 + 2.1, z * 0.06 - 5.5, 2) * 5;
-          islandDeep *= THREE.MathUtils.smoothstep(dv + wobV, 4, 18);
+        if (islandDeep > 0.001) {
+          const dv = villaFootprintDistance(x, z);
+          if (dv < 40) {
+            const wobV = fbm2(x * 0.06 + 2.1, z * 0.06 - 5.5, 2) * 5;
+            islandDeep *= THREE.MathUtils.smoothstep(dv + wobV, 4, 18);
+          }
         }
         rim = Math.max(rim, islandDeep);
       }

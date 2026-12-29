@@ -304,51 +304,101 @@ function mergeGeometries(list) {
   return out;
 }
 
-/** Shared layout of the jetty and water villas, so collision and render geometry never drift apart. */
+/** Shared layout of the palm-shaped jetty and water villas, so collision and render geometry never drift apart. */
 function villaLayout() {
-  const start = V(ISLAND.x + ISLAND.r * 0.4, 0, ISLAND.z + ISLAND.r * 0.78);
-  const curve = new THREE.QuadraticBezierCurve3(start, start.clone().add(V(4, 0, 30)), start.clone().add(V(34, 0, 44)));
+  // Palm-island layout south of the coral island: a trunk from the beach, four pairs of curved fronds and a
+  // crescent breakwater outside them; villas line both sides of the trunk and every frond.
+  const start = V(ISLAND.x + 4, 0, ISLAND.z + 52);
+  const control = V(ISLAND.x + 12, 0, ISLAND.z + 117);
+  const end = V(ISLAND.x + 18, 0, ISLAND.z + 185);
+  const trunk = new THREE.QuadraticBezierCurve3(start, control, end);
   const planks = [], bridges = [], decks = [];
-  const steps = 34;
-  let rampFrom = null;
-  for (let i = 0; i < steps; i++) {
-    const a = curve.getPoint(i / steps), b = curve.getPoint((i + 1) / steps);
-    const mid = a.clone().add(b).multiplyScalar(0.5);
-    const ry = Math.atan2(b.x - a.x, b.z - a.z);
-    if (!rampFrom) rampFrom = a;
-    planks.push({ x: mid.x, z: mid.z, ry, halfW: 0.9, halfL: a.distanceTo(b) * 0.54, y: 1.23, t: (i + 0.5) / steps });
-    if (i % 2 === 0) for (const s of [-0.75, 0.75]) {
-      const px = mid.x + Math.cos(ry) * s, pz = mid.z - Math.sin(ry) * s;
-      planks.push({ post: true, x: px, z: pz, ry, halfW: 0.085, halfL: 0.085, y: 0.65 });
+
+  const addPath = (curve, n, halfW = 0.9, postEvery = 2) => {
+    for (let i = 0; i < n; i++) {
+      const a = curve.getPoint(i / n), b = curve.getPoint((i + 1) / n);
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      const ry = Math.atan2(b.x - a.x, b.z - a.z);
+      planks.push({ x: mid.x, z: mid.z, ry, halfW, halfL: a.distanceTo(b) * 0.54, y: 1.23 });
+      if (i % postEvery === 0) for (const s of [-0.75, 0.75]) {
+        const px = mid.x + Math.cos(ry) * s, pz = mid.z - Math.sin(ry) * s;
+        planks.push({ post: true, x: px, z: pz, ry, halfW: 0.085, halfL: 0.085, y: 0.65 });
+      }
     }
-  }
-  // A short sloping board from the beach (ground ~0.87 m) up to the first plank (deck 1.23 m),
-  // so you can walk from the sand onto the jetty without a drop into the sea.
+  };
+
+  addPath(trunk, 44, 0.9);
+
+  // A short sloping board from the beach up to the first plank, so you can walk onto the jetty.
   const rampT = 0.02;
-  const rampAt = curve.getPoint(rampT);
-  const tan0 = curve.getTangent(rampT);
+  const rampAt = trunk.getPoint(rampT);
+  const tan0 = trunk.getTangent(rampT);
   const rampRy = Math.atan2(tan0.x, tan0.z);
-  const startY = ground(Math.hypot(ISLAND.r * 0.4, ISLAND.r * 0.78), Math.atan2(ISLAND.r * 0.78, ISLAND.r * 0.4), ISLAND) + 0.06;
+  const startD = Math.hypot(start.x - ISLAND.x, start.z - ISLAND.z);
+  const startA = Math.atan2(start.z - ISLAND.z, start.x - ISLAND.x);
+  const startY = ground(startD, startA, ISLAND) + 0.06;
   const rampEndY = 1.23;
-  // ramp centre lies slightly before the curve start, extending 1.2 m into the beach
-  const rampLen = rampFrom.distanceTo(rampAt) + 1.2;
+  const rampLen = start.distanceTo(rampAt) + 1.2;
   const s0 = Math.sin(rampRy), c0 = Math.cos(rampRy);
   const rampX = rampAt.x - s0 * rampLen * 0.5, rampZ = rampAt.z - c0 * rampLen * 0.5;
   planks.push({ ramp: true, x: rampX, z: rampZ, ry: rampRy,
     halfW: 0.9, halfL: rampLen * 0.5, y: rampEndY, startY });
-  const up = V(0, 1, 0);
-  for (let i = 0; i < 8; i++) {
-    const t = 0.1 + i * 0.1;
-    const p = curve.getPoint(t), tan = curve.getTangent(t);
-    const s = i % 2 ? 1 : -1;
-    const side = V().crossVectors(up, tan).multiplyScalar(s * 5.6);
-    const ry = Math.atan2(side.x, side.z);
-    bridges.push({ x: p.x + side.x * 0.42, z: p.z + side.z * 0.42, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
-    decks.push({ x: p.x + side.x, z: p.z + side.z, ry, size: 1 });
+
+  const fronds = [
+    { t: 0.27, L: 40 },
+    { t: 0.45, L: 50 },
+    { t: 0.63, L: 48 },
+    { t: 0.81, L: 38 },
+  ];
+  fronds.forEach(({ t, L }, fi) => {
+    const p = trunk.getPoint(t), tan = trunk.getTangent(t).normalize();
+    for (const side of [-1, 1]) {
+      const nx = tan.z * side, nz = -tan.x * side;
+      const tip = V(p.x + nx * L * 0.74 + tan.x * L * 0.46, 0, p.z + nz * L * 0.74 + tan.z * L * 0.46);
+      const ctrl = V(p.x + nx * L * 0.72 + tan.x * L * 0.06, 0, p.z + nz * L * 0.72 + tan.z * L * 0.06);
+      const frond = new THREE.QuadraticBezierCurve3(p, ctrl, tip);
+      addPath(frond, Math.max(8, Math.round(L / 3)), 0.82, 2);
+      for (const u of [0.42, 0.86]) {
+        const hp = frond.getPoint(u), ht = frond.getTangent(u).normalize();
+        const hnx = ht.z, hnz = -ht.x;
+        for (const hs of [-1, 1]) {
+          const inner = side * hs < 0;
+          // keep clear of the next frond's houses where the fronds converge
+          if (fi === 1 && inner && u === 0.86) continue;
+          const ry = Math.atan2(hnx * hs, hnz * hs);
+          bridges.push({ x: hp.x + hnx * hs * 2.35, z: hp.z + hnz * hs * 2.35, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
+          decks.push({ x: hp.x + hnx * hs * 5.6, z: hp.z + hnz * hs * 5.6, ry, size: 1 });
+        }
+      }
+    }
+  });
+
+  // a pair of villas on each side of the trunk near the beach
+  for (const t of [0.07, 0.16]) {
+    const p = trunk.getPoint(t), tan = trunk.getTangent(t).normalize();
+    const nx = tan.z, nz = -tan.x;
+    for (const side of [-1, 1]) {
+      const ry = Math.atan2(nx * side, nz * side);
+      bridges.push({ x: p.x + nx * side * 2.35, z: p.z + nz * side * 2.35, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
+      decks.push({ x: p.x + nx * side * 5.6, z: p.z + nz * side * 5.6, ry, size: 1 });
+    }
   }
-  const end = curve.getPoint(1), tan = curve.getTangent(1);
-  decks.push({ x: end.x + tan.x * 5, z: end.z + tan.z * 5, ry: Math.atan2(tan.x, tan.z), size: 1.65 });
-  return { curve, planks, bridges, decks };
+  // the larger pavilion at the head of the trunk
+  {
+    const p = trunk.getPoint(1), tan = trunk.getTangent(1).normalize();
+    decks.push({ x: p.x, z: p.z, ry: Math.atan2(tan.x, tan.z), size: 1.65 });
+  }
+  // crescent breakwater outside the fronds (boardwalk only)
+  const arcPts = [];
+  const C = { x: ISLAND.x + 10, z: ISLAND.z + 153 };
+  const R = 50;
+  for (let i = 0; i <= 48; i++) {
+    const th = (20 + (140 * i) / 48) * Math.PI / 180;
+    arcPts.push(V(C.x + Math.cos(th) * R, 0, C.z + Math.sin(th) * R));
+  }
+  addPath(new THREE.CatmullRomCurve3(arcPts), 48, 0.8, 3);
+
+  return { curve: trunk, planks, bridges, decks };
 }
 
 let deckLayout = null;
@@ -356,7 +406,7 @@ let deckLayout = null;
 export function islandDeckAt(x, z) {
   if (!deckLayout) deckLayout = villaLayout();
   // Bounding box of the whole jetty/villa complex (including the 1.65x end pavilion)
-  if (x < 88 || x > 165 || z < -145 || z > -25) return -Infinity;
+  if (x < 35 || x > 170 || z < -100 || z > 100) return -Infinity;
   const margin = 0.18; // lets the walker step cleanly across plank seams
   const inside = (p, dx, dz) => {
     const c = Math.cos(p.ry), s = Math.sin(p.ry);
@@ -395,7 +445,7 @@ export function islandDeckAt(x, z) {
 /** Distance (m) from (x, z) to the nearest jetty plank, bridge or villa deck footprint; 0 inside one. */
 export function villaFootprintDistance(x, z) {
   if (!deckLayout) deckLayout = villaLayout();
-  if (x < 60 || x > 190 || z < -175 || z > 0) return Infinity;
+  if (x < 30 || x > 190 || z < -175 || z > 110) return Infinity;
   let best = Infinity;
   const rectDist = (cx, cz, ry, hx, hz) => {
     const c = Math.cos(ry), s = Math.sin(ry);
