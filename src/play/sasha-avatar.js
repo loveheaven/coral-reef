@@ -1,0 +1,245 @@
+// Third-person Sasha avatar for the surfacing/walking/swimming player.
+// Sasha is loaded once, placed at the swimmer's feet (on land) or waterline (swimming),
+// animated from her embedded clips, and watched by a follow camera behind her.
+import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import beachAssets from '../../model/runtime/beach-report.json';
+import { waveHeight } from '../world/waves.js';
+import { clamp } from '../core/noise.js';
+
+const EYE_HEIGHT = 1.65;     // swimmer.js
+const FLOAT_EYE = 0.34;      // swimmer.js
+const SWIM_FLOAT = -0.64;    // Sasha's Swimming clip height relative to the waterline
+const TREAD_SINK = 1.18;     // upright Treading Water root below the surface
+const BASE_DISTANCE = 3.8;
+const SHOULDER = 0.35;
+const LOOK_HEIGHT = 1.3;     // follow target above her feet on land
+const CAMERA_FLOOR = 0.28;   // keep the camera above the water / ground
+
+const dampAngle = (a, b, rate, dt) => {
+  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + d * (1 - Math.exp(-rate * dt));
+};
+
+export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt = waveHeight }) {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await loader.loadAsync(beachAssets.sasha.url);
+  const scene = gltf.scene;
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const height = 1.64;
+  const scale = height / Math.max(size.y, 1e-4);
+
+  const inner = new THREE.Group();
+  inner.add(scene);
+  inner.position.set(-center.x, -box.min.y, -center.z);
+  const baseX = inner.position.x, baseY = inner.position.y, baseZ = inner.position.z;
+
+  const holder = new THREE.Group();
+  holder.name = 'sasha-player';
+  holder.scale.setScalar(scale);
+  holder.add(inner);
+  holder.visible = false;
+
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (m.transparent) m.depthWrite = false;
+    }
+  });
+
+  const rig = scene.getObjectByName('rig');
+  const mixer = new THREE.AnimationMixer(scene);
+  const actions = new Map();
+  const durations = new Map();
+  for (const clip of gltf.animations) {
+    const a = mixer.clipAction(clip);
+    a.setLoop(THREE.LoopRepeat, Infinity);
+    a.play();
+    a.paused = true;
+    a.enabled = false;
+    a.setEffectiveWeight(0);
+    actions.set(clip.name, a);
+    durations.set(clip.name, clip.duration);
+  }
+  const rootTracks = new Map(gltf.animations.map((clip) => [
+    clip.name,
+    rig ? clip.tracks.find((t) => t.name === `${rig.name}.position`)?.createInterpolant() : null,
+  ]));
+  const strides = new Map();
+  for (const clip of gltf.animations) {
+    const it = rootTracks.get(clip.name);
+    if (!it) { strides.set(clip.name, 0); continue; }
+    const a = it.evaluate(0), b = it.evaluate(clip.duration);
+    strides.set(clip.name, Math.hypot(b[0] - a[0], b[2] - a[2]) * scale);
+  }
+  for (const name of ['Idle', 'Walk', 'Slow Run', 'Fast Run', 'Swimming', 'Treading Water']) {
+    if (!actions.has(name)) throw new Error('Missing Sasha clip: ' + name);
+  }
+
+  const weights = {};
+  const tmpV = new THREE.Vector3(), target = new THREE.Vector3(), smoothTarget = new THREE.Vector3();
+  const desiredPos = new THREE.Vector3(), desiredQuat = new THREE.Quaternion();
+  const blendFromPos = new THREE.Vector3(), blendFromQuat = new THREE.Quaternion();
+  const forward = new THREE.Vector3(), right = new THREE.Vector3(), back = new THREE.Vector3();
+  let heading = 0, hasHeading = false;
+  let active = false, blend = 0;
+  let locoPhase = 0, swimTime = 0, treadTime = 0, idleTime = 0;
+
+  function hidden() {
+    holder.visible = false;
+    active = false;
+    blend = 0;
+    hasHeading = false;
+  }
+
+  function update(dt, time) {
+    if (!(dt > 0)) dt = 0;
+    const state = swimmer.state;
+    if (state === 'under' || swimmer.held) {
+      hidden();
+      return;
+    }
+    const pos = swimmer.position;
+    const vel = swimmer.velocity;
+    const speed = Math.hypot(vel.x, vel.z);
+    const wave = waterAt(pos.x, pos.z, time);
+
+    // --- desired clip weights ---
+    const tw = {};
+    if (state === 'walk') {
+      if (speed < 0.12) tw.Idle = 1;
+      else if (speed < 2.2) tw.Walk = 1;
+      else if (speed < 4.8) tw['Slow Run'] = 1;
+      else tw['Fast Run'] = 1;
+    } else {
+      const sw = THREE.MathUtils.smoothstep(speed, 0.15, 0.55);
+      tw.Swimming = sw;
+      tw['Treading Water'] = 1 - sw;
+    }
+    const k = 1 - Math.exp(-dt * 12);
+    for (const name of actions.keys()) {
+      const cur = weights[name] ?? 0;
+      const t = tw[name] ?? 0;
+      let w = cur + (t - cur) * k;
+      if (w < 0.002 && t === 0) w = 0;
+      weights[name] = w;
+      const a = actions.get(name);
+      a.enabled = w > 0.002;
+      a.setEffectiveWeight(w);
+    }
+
+    // --- clip times ---
+    if (state === 'walk') {
+      const targetName = Object.keys(tw)[0];
+      const stride = strides.get(targetName) || 1;
+      if (speed > 0.05) locoPhase = (locoPhase + dt * speed / Math.max(stride, 0.05)) % 1;
+      for (const [name, a] of actions) {
+        if (name === 'Walk' || name === 'Slow Run' || name === 'Running' || name === 'Fast Run') {
+          a.time = locoPhase * durations.get(name);
+        }
+      }
+      idleTime = (idleTime + dt) % durations.get('Idle');
+      actions.get('Idle').time = idleTime;
+    } else {
+      const swimScale = clamp(speed / 0.9, 0.6, 2.2);
+      swimTime = (swimTime + dt * swimScale) % durations.get('Swimming');
+      actions.get('Swimming').time = swimTime;
+      treadTime = (treadTime + dt) % durations.get('Treading Water');
+      actions.get('Treading Water').time = treadTime;
+    }
+
+    // --- root-motion cancellation, weighted across blends ---
+    let compX = 0, compZ = 0;
+    for (const [name, a] of actions) {
+      const w = weights[name] ?? 0;
+      if (w < 0.002) continue;
+      const root = rootTracks.get(name)?.evaluate(a.time);
+      if (root) { compX += root[0] * w; compZ += root[2] * w; }
+    }
+    inner.position.x = baseX - compX;
+    inner.position.z = baseZ - compZ;
+    inner.position.y = baseY;
+
+    // --- placement ---
+    const wSwim = weights.Swimming ?? 0, wTread = weights['Treading Water'] ?? 0;
+    const denom = wSwim + wTread;
+    const swimMix = denom > 1e-4 ? wSwim / denom : 0;
+    let rootY, targetY;
+    if (state === 'walk') {
+      rootY = pos.y - EYE_HEIGHT;
+      targetY = rootY + LOOK_HEIGHT;
+    } else {
+      const airLift = state === 'air' ? Math.max(0, pos.y - (wave + FLOAT_EYE)) : 0;
+      rootY = wave + THREE.MathUtils.lerp(-TREAD_SINK, SWIM_FLOAT, swimMix) + airLift;
+      targetY = wave + 0.05 + airLift * 0.5;
+    }
+    holder.position.set(pos.x, rootY, pos.z);
+
+    if (!hasHeading) {
+      heading = Math.atan2(-Math.sin(swimmer.yaw), -Math.cos(swimmer.yaw));
+      hasHeading = true;
+    }
+    if (speed > 0.12) heading = dampAngle(heading, Math.atan2(vel.x, vel.z), state === 'walk' ? 12 : 4.5, dt);
+    holder.rotation.y = heading;
+    holder.visible = true;
+
+    if (!active) {
+      active = true;
+      blend = 0;
+      blendFromPos.copy(camera.position);
+      blendFromQuat.copy(camera.quaternion);
+      smoothTarget.set(pos.x, targetY, pos.z);
+    }
+
+    // --- follow camera behind Sasha ---
+    target.set(pos.x, targetY, pos.z);
+    const targetLerp = 1 - Math.exp(-dt * (state === 'walk' ? 9 : 5.5));
+    smoothTarget.x += (target.x - smoothTarget.x) * targetLerp;
+    smoothTarget.y += (target.y - smoothTarget.y) * targetLerp;
+    smoothTarget.z += (target.z - smoothTarget.z) * targetLerp;
+
+    const cp = Math.cos(swimmer.pitch), sp = Math.sin(swimmer.pitch);
+    forward.set(-Math.sin(swimmer.yaw) * cp, sp, -Math.cos(swimmer.yaw) * cp).normalize();
+    back.copy(forward).multiplyScalar(-1);
+    right.set(Math.cos(swimmer.yaw), 0, -Math.sin(swimmer.yaw));
+    const pivot = tmpV.copy(smoothTarget).addScaledVector(right, SHOULDER);
+    const wantDist = BASE_DISTANCE + (swimmer.dolly || 0);
+    let free = Math.max(0.9, wantDist);
+    const steps = 12;
+    for (let i = steps; i >= 1; i--) {
+      const d = (wantDist * i) / steps;
+      const x = pivot.x + back.x * d, y = pivot.y + back.y * d, z = pivot.z + back.z * d;
+      const g = islandGround(x, z);
+      const surface = waterAt(x, z, time);
+      // only terrain above the waterline blocks the ray; the water floor clamps the final camera height
+      if (Number.isFinite(g) && g > surface - 0.2 && y < g + 0.3) free = Math.max(0.8, d - wantDist / steps);
+    }
+    desiredPos.copy(pivot).addScaledVector(back, free);
+    const gCam = islandGround(desiredPos.x, desiredPos.z);
+    const camFloor = Math.max(waterAt(desiredPos.x, desiredPos.z, time) + CAMERA_FLOOR,
+      Number.isFinite(gCam) ? gCam + 0.3 : -Infinity);
+    if (desiredPos.y < camFloor) desiredPos.y = camFloor;
+    desiredQuat.copy(camera.quaternion); // swimmer.update already set yaw/pitch/roll
+
+    blend = Math.min(1, blend + dt / 0.55);
+    const bw = blend * blend * (3 - 2 * blend);
+    if (bw < 1) {
+      camera.position.lerpVectors(blendFromPos, desiredPos, bw);
+      camera.quaternion.slerpQuaternions(blendFromQuat, desiredQuat, bw);
+    } else {
+      camera.position.copy(desiredPos);
+      camera.quaternion.copy(desiredQuat);
+    }
+  }
+
+  return { holder, update };
+}

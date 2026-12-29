@@ -104,7 +104,7 @@ export function createHud({ swimmer, audio, overview, anim, time, weather }) {
 
   const hint = el('div', 'hint', IS_TOUCH
     ? '<b>Tap to dive in</b><span>one finger looks · two fingers swim · pinch to move in and out</span>'
-    : '<b>Click to dive in</b><span>WASD swim · mouse look · Space up · C down · Shift faster · swim up to break the surface</span>');
+    : '<b>Click to dive in</b><span>WASD swim / walk · mouse look · Space up · C down · Shift faster · swim up to break the surface</span>');
   root.append(hint);
 
   const sound = el('button', 'round sound', audio.muted ? OFF : ON);

@@ -442,7 +442,7 @@ export function createSwimmer({
       // after breaking the surface, the view eases toward the horizon unless you are looking around
       if (levelling > 0) {
         levelling -= dt;
-        if (sinceLook > 0.45) wantPitch = damp(wantPitch, 0.04, 2.2, dt);
+        if (sinceLook > 0.45) wantPitch = damp(wantPitch, -0.12, 2.2, dt);
       }
 
       const lastYaw = yaw;

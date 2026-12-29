@@ -8,7 +8,6 @@ import { beachLoungerSpot, islandDeckAt, islandGroundAt, islandShore } from './i
 import { ISLAND } from './layout.js';
 import { createSwimRoute } from './swim-route.js';
 import { waveHeight } from './waves.js';
-import { createSashaChoreography } from './sasha-choreography.js';
 import swimmerAsset from '../../model/runtime/report.json';
 import seatedAsset from '../../model/runtime/seated-report.json';
 import beachAssets from '../../model/runtime/beach-report.json';
@@ -147,19 +146,15 @@ export async function createGlbPeople(yacht) {
     console.warn('[glb] walker failed', error);
   }
 
-  // --- around the beach loungers ---
+  // --- around the beach loungers (Sasha is the player avatar, created by play/sasha-avatar.js) ---
   const beach = [
     { url: beachAssets.teal_bikini_model.url, height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
-    // Sasha faces local +Z: rotate her toward the same sea direction as the loungers.
-    { name: 'sasha', url: beachAssets.sasha.url, height: 1.64, along: 2.5, sea: 0.2, yaw: Math.atan2(outX, outZ), upright: true },
   ];
-  let sasha = null;
   for (const p of beach) {
     try {
       const gltf = await loader.loadAsync(p.url);
       if (p.patch) await patchSpecGloss(gltf);
-      const person = prepare(gltf, p.height, { upright: p.upright });
-      if (p.name) person.holder.name = p.name;
+      const person = prepare(gltf, p.height);
       const x = spot.x + tanX * p.along + outX * p.sea;
       const z = spot.z + tanZ * p.along + outZ * p.sea;
       const y = islandGroundAt(x, z);
@@ -167,13 +162,7 @@ export async function createGlbPeople(yacht) {
       person.holder.rotation.y = p.yaw;
       group.add(person.holder);
       parts.push(person);
-      if (p.name === 'sasha') {
-        // Her 18 clips are a timed timetable, not one looping action.
-        sasha = createSashaChoreography(gltf, person);
-        surfaceHolders.push({ holder: person.holder, size: person.height });
-      } else {
-        addSurface(person, person.holder, person.height);
-      }
+      addSurface(person, person.holder, person.height);
     } catch (error) {
       console.warn('[glb] beach person failed', p.url, error);
     }
@@ -274,7 +263,6 @@ export async function createGlbPeople(yacht) {
         for (const p of surfaceParts) {
           if (p.action && p.holder.visible && p.holder !== walker?.holder) p.mixer.update(dt);
         }
-        if (sasha) sasha.update(time);
       } else {
         for (const { holder } of surfaceHolders) holder.visible = false;
         walkerShown = false;

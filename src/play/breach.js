@@ -16,7 +16,7 @@ export function createBreach({ swimmer, particles, post, renderer, camera, world
     camera.getWorldDirection(ahead);
     ahead.y = 0;
     ahead.normalize();
-    at.copy(camera.position).addScaledVector(ahead, distance);
+    at.copy(swimmer.position).addScaledVector(ahead, distance);
     at.x += (Math.random() - 0.5) * spread;
     at.z += (Math.random() - 0.5) * spread;
     at.y = waveHeight(at.x, at.z, world.time);

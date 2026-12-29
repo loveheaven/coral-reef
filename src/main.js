@@ -27,6 +27,7 @@ import { waveHeight } from './world/waves.js';
 import { CAMERAS } from './world/cameras.js';
 import { ISLAND, seabed } from './world/layout.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
+import { createSashaAvatar } from './play/sasha-avatar.js';
 import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
 import { createHud } from './ui/hud.js';
@@ -168,6 +169,8 @@ async function main() {
     return g > -0.6 ? g : -Infinity;
   };
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround });
+  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround });
+  scene.add(sashaAvatar.holder);
   senses.listen(swimmer);
   const breach = createBreach({ swimmer, particles, post, renderer, camera, world });
   const audio = createLiveAudio({ swimmer, camera, fishes });
@@ -343,6 +346,7 @@ async function main() {
     if (!overview) overviewInitialized = false;
     // you move first: the fish, the turtle and the culling all react to where you are
     swimmer.update(realDt, world.time, baseFov * swimZoom);
+    sashaAvatar.update(realDt, world.time);
     if (overview || overviewMix > 0.001) {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
@@ -438,7 +442,7 @@ async function main() {
 
   // Hooks for the recorder and the test scripts.
   window.__reef = {
-    renderer, scene, camera, world, post, swimmer, turtle, fishes, schools, particles, anemones,
+    renderer, scene, camera, world, post, swimmer, sashaAvatar, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
     projectIsland, islandWater, timeState, weatherState, overviewState, islandGround,
     freeze() { world.frozen = true; },
