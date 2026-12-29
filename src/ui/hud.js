@@ -159,7 +159,7 @@ export function createHud({ swimmer, audio, overview, anim, time, weather }) {
   }
 
   const choices = el('div', 'environment-controls');
-  for (const [state, className, title] of [[time, 'timebar', '时间'], [weather, 'weatherbar', '天气']]) {
+  for (const [state, className, title] of [[time, 'timebar', 'Time'], [weather, 'weatherbar', 'Weather']]) {
     if (!state) continue;
     const bar = el('div', `${className} choicebar`);
     bar.setAttribute('role', 'group');

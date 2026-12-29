@@ -41,17 +41,17 @@ import { waveHeight } from './waves.js';
 
 /** the four hours the user can choose (island presets: sunrise 6.55, noon 12.3, sunset 17.42, night 22.5) */
 export const TIME_PRESETS = [
-  { name: '清晨', hour: 6.55 },
-  { name: '白天', hour: 12.3 },
-  { name: '黄昏', hour: 17.42 },
-  { name: '夜晚', hour: 22.5 },
+  { name: 'Dawn', hour: 6.55 },
+  { name: 'Day', hour: 12.3 },
+  { name: 'Dusk', hour: 17.42 },
+  { name: 'Night', hour: 22.5 },
 ];
 const DEFAULT_PRESET = 1;
 export const WEATHER_PRESETS = [
-  { name: '晴天', kind: 'clear' },
-  { name: '多云', kind: 'cloudy' },
-  { name: '下雨', kind: 'rain' },
-  { name: '雷暴', kind: 'storm' },
+  { name: 'Sunny', kind: 'clear' },
+  { name: 'Cloudy', kind: 'cloudy' },
+  { name: 'Rain', kind: 'rain' },
+  { name: 'Storm', kind: 'storm' },
 ];
 
 /** scales for matching the island's own exposure pipeline inside coral-reef's post chain */
