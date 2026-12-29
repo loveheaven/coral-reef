@@ -80,7 +80,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     const a = it.evaluate(0), b = it.evaluate(clip.duration);
     strides.set(clip.name, Math.hypot(b[0] - a[0], b[2] - a[2]) * scale);
   }
-  for (const name of ['Idle', 'Walk', 'Running', 'Swimming', 'Treading Water']) {
+  for (const name of ['Idle', 'Walk', 'Running', 'Swimming', 'Treading Water', 'Run To Dive']) {
     if (!actions.has(name)) throw new Error('Missing Sasha clip: ' + name);
   }
 
@@ -91,7 +91,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
   const forward = new THREE.Vector3(), right = new THREE.Vector3(), back = new THREE.Vector3();
   let heading = 0, hasHeading = false;
   let active = false, blend = 0;
-  let locoPhase = 0, swimTime = 0, treadTime = 0, idleTime = 0;
+  let locoPhase = 0, swimTime = 0, treadTime = 0, idleTime = 0, airTime = 0, lastState = null;
 
   function hidden() {
     holder.visible = false;
@@ -113,12 +113,18 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     const wave = waterAt(pos.x, pos.z, time);
 
     // --- desired clip weights ---
+    if (state !== lastState) {
+      if (state === 'dive' || state === 'fall') airTime = 0;
+      lastState = state;
+    }
     const tw = {};
     if (state === 'walk') {
       const inp = swimmer.input || {};
       const moving = Math.hypot(inp.forward || 0, inp.strafe || 0) > 0.08 || speed > 0.15;
       if (!moving) tw.Idle = 1;
       else tw[inp.boost ? 'Running' : 'Walk'] = 1;
+    } else if (state === 'dive' || state === 'fall') {
+      tw['Run To Dive'] = 1;
     } else {
       // Idle on the surface: treading water. WASD (swim input) switches to the swimming clip.
       const inp = swimmer.input || {};
@@ -150,6 +156,15 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
       }
       idleTime = (idleTime + dt) % durations.get('Idle');
       actions.get('Idle').time = idleTime;
+    } else if (state === 'dive' || state === 'fall') {
+      const dur = durations.get('Run To Dive');
+      const a = actions.get('Run To Dive');
+      if (state === 'dive') {
+        airTime = Math.min(dur, airTime + dt);
+        a.time = airTime;
+      } else {
+        a.time = dur * 0.8; // airborne dive pose while falling off an edge
+      }
     } else {
       const swimScale = clamp(speed / 0.9, 0.75, 2.2);
       swimTime = (swimTime + dt * swimScale) % durations.get('Swimming');
@@ -180,6 +195,9 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     if (state === 'walk') {
       rootY = pos.y - EYE_HEIGHT;
       targetY = rootY + LOOK_HEIGHT;
+    } else if (state === 'dive' || state === 'fall') {
+      rootY = Math.max(wave + SWIM_FLOAT, pos.y - EYE_HEIGHT);
+      targetY = rootY + 0.95;
     } else {
       rootY = wave + THREE.MathUtils.lerp(-TREAD_SINK, SWIM_FLOAT, swimMix);
       targetY = wave + 0.05;

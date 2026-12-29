@@ -290,14 +290,56 @@ export function createSwimmer({
       position.z += velocity.z * dt;
       const g2 = groundAt(position.x, position.z);
       if (!Number.isFinite(g2) || g2 < wy - 0.55) {
-        // the shore drops into water again: slip back into a float, keeping your momentum
-        setState('float');
-        position.y = Math.max(position.y, wy + CLEAR);
-        velocity.y = 0;
+        const vh = Math.hypot(velocity.x, velocity.z);
+        const ledge = position.y - EYE_HEIGHT - wy;
+        if (input.boost && input.forward > 0.2 && vh > 2.0) {
+          // sprinting off the shore/boardwalk into the water: leap into a running dive
+          setState('dive');
+          velocity.y = 0.6;
+        } else if (ledge > 0.8) {
+          // walked off a raised boardwalk / edge: fall under gravity, then splash and swim
+          setState('fall');
+          velocity.y = 0;
+        } else {
+          // the shore drops into water again: slip back into a float, keeping your momentum
+          setState('float');
+          position.y = Math.max(position.y, wy + CLEAR);
+          velocity.y = 0;
+        }
       } else {
         // a boardwalk/rock lip can step up ~0.4 m from the sand; lift onto it rather than clipping through
         position.y = damp(position.y, g2 + EYE_HEIGHT, 12, dt);
         velocity.y = 0;
+      }
+      return Math.min(1, Math.hypot(velocity.x, velocity.z) / WALK_SPEED);
+    }
+    // ---------- running dive / falling off an edge ----------
+    if (state === 'dive' || state === 'fall') {
+      velocity.y -= 5.6 * dt;
+      const airDrag = state === 'dive' ? 0.1 : 0.05;
+      velocity.x *= 1 - airDrag * dt;
+      velocity.z *= 1 - airDrag * dt;
+      position.addScaledVector(velocity, dt);
+      const wy2 = waterAt(position.x, position.z, time);
+      const g2 = groundAt(position.x, position.z);
+      const rootY = position.y - EYE_HEIGHT;
+      if (Number.isFinite(g2) && g2 > wy2 + 0.05 && rootY <= g2) {
+        // landed on dry ground / a lower deck
+        setState('walk');
+        position.y = g2 + EYE_HEIGHT;
+        velocity.y = 0;
+      } else if (rootY <= wy2 + 0.05) {
+        // splash into the sea, then keep swimming at the surface
+        const impact = Math.max(0, -velocity.y);
+        const hit = position.clone();
+        hit.y = wy2;
+        emit('splashdown', { at: hit, speed: impact });
+        position.y = wy2 + CLEAR;
+        velocity.y = 0;
+        velocity.x *= 0.5;
+        velocity.z *= 0.5;
+        setState('float');
+        levelling = 1.8;
       }
       return Math.min(1, Math.hypot(velocity.x, velocity.z) / WALK_SPEED);
     }
