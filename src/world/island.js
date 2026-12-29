@@ -306,11 +306,12 @@ function mergeGeometries(list) {
 
 /** Shared layout of the palm-shaped jetty and water villas, so collision and render geometry never drift apart. */
 function villaLayout() {
-  // Palm-island layout south of the coral island: a trunk from the beach, four pairs of curved fronds and a
-  // crescent breakwater outside them; villas line both sides of the trunk and every frond.
+  // Palm-island layout south of the coral island: a trunk from the beach, four pairs of backward-curving
+  // (reverse-bow) fronds and a circular breakwater ring around them; villas line both sides of the trunk and
+  // every frond.
   const start = V(ISLAND.x + 4, 0, ISLAND.z + 52);
-  const control = V(ISLAND.x + 12, 0, ISLAND.z + 117);
-  const end = V(ISLAND.x + 18, 0, ISLAND.z + 185);
+  const control = V(ISLAND.x + 7, 0, ISLAND.z + 110);
+  const end = V(ISLAND.x + 8, 0, ISLAND.z + 178);
   const trunk = new THREE.QuadraticBezierCurve3(start, control, end);
   const planks = [], bridges = [], decks = [];
 
@@ -344,27 +345,29 @@ function villaLayout() {
   planks.push({ ramp: true, x: rampX, z: rampZ, ry: rampRy,
     halfW: 0.9, halfL: rampLen * 0.5, y: rampEndY, startY });
 
+  // Fronds are reverse-bow shaped: they leave the trunk outward-forward, then curl back toward the
+  // mainland/trunk base (concave side toward the trunk base), like Palm Jumeirah's fronds.
   const fronds = [
-    { t: 0.27, L: 40 },
-    { t: 0.45, L: 50 },
-    { t: 0.63, L: 48 },
-    { t: 0.81, L: 38 },
+    { t: 0.62, L: 36 },
+    { t: 0.74, L: 44 },
+    { t: 0.85, L: 46 },
+    { t: 0.95, L: 38 },
   ];
-  fronds.forEach(({ t, L }, fi) => {
+  fronds.forEach(({ t, L }) => {
     const p = trunk.getPoint(t), tan = trunk.getTangent(t).normalize();
     for (const side of [-1, 1]) {
       const nx = tan.z * side, nz = -tan.x * side;
-      const tip = V(p.x + nx * L * 0.74 + tan.x * L * 0.46, 0, p.z + nz * L * 0.74 + tan.z * L * 0.46);
-      const ctrl = V(p.x + nx * L * 0.72 + tan.x * L * 0.06, 0, p.z + nz * L * 0.72 + tan.z * L * 0.06);
+      const ctrl = V(p.x + nx * L * 0.78 + tan.x * L * 0.10, 0, p.z + nz * L * 0.78 + tan.z * L * 0.10);
+      const tip = V(p.x + nx * L * 0.68 + tan.x * L * -0.26, 0, p.z + nz * L * 0.68 + tan.z * L * -0.26);
       const frond = new THREE.QuadraticBezierCurve3(p, ctrl, tip);
       addPath(frond, Math.max(8, Math.round(L / 3)), 0.82, 2);
-      for (const u of [0.42, 0.86]) {
-        const hp = frond.getPoint(u), ht = frond.getTangent(u).normalize();
+      for (const u of [0.35, 0.80]) {
+        const hp = frond.getPointAt(u), ht = frond.getTangentAt(u).normalize();
         const hnx = ht.z, hnz = -ht.x;
         for (const hs of [-1, 1]) {
           const inner = side * hs < 0;
-          // keep clear of the next frond's houses where the fronds converge
-          if (fi === 1 && inner && u === 0.86) continue;
+          // inner side has one villa at the tip so neighbouring fronds' villas never overlap
+          if (inner && u !== 0.80) continue;
           const ry = Math.atan2(hnx * hs, hnz * hs);
           bridges.push({ x: hp.x + hnx * hs * 2.35, z: hp.z + hnz * hs * 2.35, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
           decks.push({ x: hp.x + hnx * hs * 5.6, z: hp.z + hnz * hs * 5.6, ry, size: 1 });
@@ -374,7 +377,7 @@ function villaLayout() {
   });
 
   // a pair of villas on each side of the trunk near the beach
-  for (const t of [0.07, 0.16]) {
+  for (const t of [0.16, 0.26]) {
     const p = trunk.getPoint(t), tan = trunk.getTangent(t).normalize();
     const nx = tan.z, nz = -tan.x;
     for (const side of [-1, 1]) {
@@ -388,15 +391,15 @@ function villaLayout() {
     const p = trunk.getPoint(1), tan = trunk.getTangent(1).normalize();
     decks.push({ x: p.x, z: p.z, ry: Math.atan2(tan.x, tan.z), size: 1.65 });
   }
-  // crescent breakwater outside the fronds (boardwalk only)
+  // circular breakwater ring outside the fronds (boardwalk only), open on the mainland/trunk side
   const arcPts = [];
-  const C = { x: ISLAND.x + 10, z: ISLAND.z + 153 };
+  const C = { x: ISLAND.x + 7, z: ISLAND.z + 153 };
   const R = 50;
-  for (let i = 0; i <= 48; i++) {
-    const th = (20 + (140 * i) / 48) * Math.PI / 180;
+  for (let i = 0; i <= 72; i++) {
+    const th = (-60 + (300 * i) / 72) * Math.PI / 180;
     arcPts.push(V(C.x + Math.cos(th) * R, 0, C.z + Math.sin(th) * R));
   }
-  addPath(new THREE.CatmullRomCurve3(arcPts), 48, 0.8, 3);
+  addPath(new THREE.CatmullRomCurve3(arcPts), 90, 0.8, 3);
 
   return { curve: trunk, planks, bridges, decks };
 }
