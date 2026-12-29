@@ -63,11 +63,20 @@ deploying. Keep the legacy
 R2 key `bikini_woman_seated.glb` uncompressed for cached clients without a Meshopt
 decoder; never overwrite a legacy URL with a decoder-incompatible asset.
 
-Emerald and Floral keep their lossless WebP/meshopt models. Teal is also
-simplified to 75k triangles (from 215k) with 2K baseColor / 1K normal+metalRough
-(~6.3 MB from 11.5 MB). Dev/build run `pnpm assets:beach` to generate hashed
-copies and `model/runtime/beach-report.json`. Upload the hashed objects to R2
-before deploying. Keep their original unversioned R2 objects for old clients.
+Emerald is simplified to 98k triangles (from 279k) with its original lossless
+WebP/meshopt textures (~5.7 MB from 8.5 MB); Floral keeps its lossless
+WebP/meshopt model. Teal is also simplified to 75k triangles (from 215k) with
+2K baseColor / 1K normal+metalRough (~6.3 MB from 11.5 MB). Dev/build run
+`pnpm assets:beach` to generate hashed copies and
+`model/runtime/beach-report.json`. Upload the hashed objects to R2 before
+deploying. Keep their original unversioned R2 objects for old clients.
+
+The original `model/small_yacht.glb` is kept untouched. The yacht uses a
+decimated copy, `model/small_yacht_optimized.glb` (68k triangles from 264k,
+meshopt geometry + unchanged textures, ~4.4 MB from 11.4 MB), staged by
+`pnpm assets:yacht` into a content-hashed runtime GLB and
+`model/runtime/yacht-report.json`. Upload that hashed object to R2 before
+deploying; keep the legacy R2 `small_yacht.glb` object for cached clients.
 
 Sasha stands beside the beach loungers facing the sea. `model/sasha.glb` is the
 approved v13 with a separate face-color material; `assets:beach` also stages

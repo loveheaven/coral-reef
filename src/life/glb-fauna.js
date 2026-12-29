@@ -4,12 +4,14 @@
 // Kelvin wake trailing behind it.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { waveHeight } from '../world/waves.js';
 import { seabed, ISLAND } from '../world/layout.js';
 import { islandShore } from '../world/island.js';
 import { wakePos, wakeDir } from '../world/surface.js';
 import { VIEW_RANGE } from '../core/visibility.js';
+import yachtAsset from '../../model/runtime/yacht-report.json';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -123,7 +125,7 @@ function makeYacht(source, { islandX, islandZ, radius, speed, angle0, length }) 
 export async function createGlbFauna() {
   const group = new THREE.Group();
   group.name = 'glb-fauna';
-  const loader = new GLTFLoader();
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const parts = [];
 
   try {
@@ -189,7 +191,7 @@ export async function createGlbFauna() {
   }
 
   try {
-    const yachtGltf = await loader.loadAsync('/model/small_yacht.glb');
+    const yachtGltf = await loader.loadAsync(yachtAsset.url);
     // Steams a slow loop around the island (radius 115m). At the southmost pass it crosses under the
     // uniformly raised straight water-villa jetty (clear of the piles in the channel).
     const yacht = makeYacht(yachtGltf.scene, {

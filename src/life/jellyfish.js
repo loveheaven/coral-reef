@@ -32,6 +32,10 @@ const ARM_GROUPS = [
 ];
 
 const PI = Math.PI;
+// Medusae pulse slowly; 10 Hz vertex updates up close and 4 Hz far away are
+// visually indistinguishable from per-frame, and normals only need half that.
+const UPDATE_INTERVAL = 1 / 10;
+const FAR_UPDATE_INTERVAL = 0.25;
 
 function hoodRadius(t) {
   return Math.sin(PI - PI * 0.55 * t * 1.8) + Math.log(t * 100 + 2) / 3;
@@ -209,7 +213,7 @@ function buildHood(materials) {
   glow.frustumCulled = false;
   glow.renderOrder = 6;
 
-  function update(time, phase) {
+  function update(time, phase, normals = true) {
     pos[0] = 0; pos[1] = SIZE + Y_OFFSET; pos[2] = 0;
     for (let r = 0; r < RIBS; r++) {
       const t = ringT[r];
@@ -225,7 +229,7 @@ function buildHood(materials) {
       }
     }
     posAttr.needsUpdate = true;
-    geom.computeVertexNormals();
+    if (normals) geom.computeVertexNormals();
   }
 
   return { mesh, glow, lines, geom, posAttr, update };
@@ -272,7 +276,7 @@ function buildTail(materials) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
 
-  function update(time, phase) {
+  function update(time, phase, normals = true) {
     for (let r = 0; r < TAIL_RIBS; r++) {
       const t = ringT[r];
       const radius = ringR[r] + (1 - t) * phase * 15 + Math.sin(time * 0.75 + t * 3.1) * 0.45 * (1 - t);
@@ -286,7 +290,7 @@ function buildTail(materials) {
       }
     }
     posAttr.needsUpdate = true;
-    geom.computeVertexNormals();
+    if (normals) geom.computeVertexNormals();
   }
 
   return { mesh, geom, posAttr, update };
@@ -348,7 +352,7 @@ function buildArms(materials) {
   lines.frustumCulled = false;
   lines.renderOrder = 4;
 
-  function update(time, phase, phaseAt) {
+  function update(time, phase, phaseAt, normals = true) {
     for (const arm of arms) {
       const n = arm.segments;
       for (let i = 0; i < n; i++) {
@@ -371,7 +375,7 @@ function buildArms(materials) {
       }
     }
     posAttr.needsUpdate = true;
-    geom.computeVertexNormals();
+    if (normals) geom.computeVertexNormals();
   }
 
   return { mesh, lines, geom, posAttr, update };
@@ -461,8 +465,10 @@ export function createJellyfish() {
       x, y, z, scale, tilt,
       phaseOffset: i * 0.9 + 0.4,
       rate: 0.72 + (i % 3) * 0.06,
-      acc: 0,
-      wasVisible: true,
+      acc: (i / spots.length) * UPDATE_INTERVAL,
+      stagger: (i / spots.length) * UPDATE_INTERVAL,
+      wasVisible: false,
+      normals: false,
     };
     j.root.position.set(x, y - 40 * scale, z);
     group.add(root);
@@ -473,6 +479,22 @@ export function createJellyfish() {
     materials.time.value = time;
     const cam = view?.camera ?? camera;
     const overview = view ? view.overviewMix > 0.5 : false;
+    const above = view ? view.aboveWater : (cam ? cam.position.y > -1.6 : false);
+
+    // From above the surface the medusae are not visible, so skip all CPU work
+    // (same policy as individual fish, which stop updating when hidden).
+    if (above) {
+      group.visible = false;
+      for (const j of jellies) {
+        j.root.visible = false;
+        j.acc = 0;
+        j.wasVisible = false;
+        j.normals = false;
+      }
+      return;
+    }
+    group.visible = true;
+
     for (const j of jellies) {
       const t0 = time * j.rate + j.phaseOffset;
       const phase = (1 - Math.cos(t0 * PI)) * 0.5;
@@ -488,27 +510,31 @@ export function createJellyfish() {
         Math.cos(time * 0.2 + j.phaseOffset) * 0.09,
       );
 
-      const above = view ? view.aboveWater : (cam && cam.position.y > -1.6);
-      const range = above ? VIEW_RANGE.underwaterAbove : VIEW_RANGE.underwater;
+      const range = VIEW_RANGE.underwater;
       const visible = !overview && (view
         ? view.visible(j.root.position, range, { radius: 4 })
         : (!cam || j.root.position.distanceToSquared(cam.position) <= range ** 2));
       j.root.visible = visible;
-      if (!visible) { j.acc = 0; j.wasVisible = false; continue; }
+      if (!visible) { j.acc = 0; j.wasVisible = false; j.normals = false; continue; }
 
       const near = !view || !view.camera || view.distanceSq(j.root.position) <= 40 * 40;
       if (!j.wasVisible) {
         j.wasVisible = true;
-        j.acc = 0;
-      } else if (!near) {
+        j.acc = j.stagger;
+      } else {
         j.acc += dt;
-        if (j.acc < 0.1) continue;
-        j.acc = 0;
-      } else j.acc = 0;
+        const interval = near ? UPDATE_INTERVAL : FAR_UPDATE_INTERVAL;
+        if (j.acc < interval) continue;
+        j.acc -= interval;
+      }
 
-      j.hood.update(time, phase);
-      j.tail.update(time, phase);
-      j.arms.update(time, phase, phaseAt);
+      // Normals are recomputed on every other vertex update; the soft translucent
+      // shading does not need them at the full update rate.
+      const recomputeNormals = !j.normals;
+      j.normals = recomputeNormals;
+      j.hood.update(time, phase, recomputeNormals);
+      j.tail.update(time, phase, recomputeNormals);
+      j.arms.update(time, phase, phaseAt, recomputeNormals);
       j.tentacles.update(time, phase, phaseAt);
     }
   }
