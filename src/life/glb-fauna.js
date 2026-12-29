@@ -190,8 +190,8 @@ export async function createGlbFauna() {
 
   try {
     const yachtGltf = await loader.loadAsync('/model/small_yacht.glb');
-    // moored off the water-villa jetty on the island's east side
-    // Steams a slow loop around the island, outside the water-villa jetty (radius 115m).
+    // Steams a slow loop around the island (radius 115m). At the southmost pass it crosses under the
+    // uniformly raised straight water-villa jetty (clear of the piles in the channel).
     const yacht = makeYacht(yachtGltf.scene, {
       islandX: ISLAND.x, islandZ: ISLAND.z, radius: 115, speed: 5.2, angle0: 0.844, length: 12,
     });

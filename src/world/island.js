@@ -305,41 +305,49 @@ function mergeGeometries(list) {
 }
 
 /** Shared layout of the palm-shaped jetty and water villas, so collision and render geometry never drift apart. */
+const VILLA_DECK_Y = 4.0;
+const VILLA_DECK_LIFT = VILLA_DECK_Y - 1.23;
+
 function villaLayout() {
   // Palm-island layout south of the coral island: a trunk from the beach, four pairs of backward-curving
   // (reverse-bow) fronds and a circular breakwater ring around them; villas line both sides of the trunk and
   // every frond.
   const start = V(ISLAND.x + 4, 0, ISLAND.z + 52);
-  const control = V(ISLAND.x + 7, 0, ISLAND.z + 110);
-  const end = V(ISLAND.x + 8, 0, ISLAND.z + 178);
-  const trunk = new THREE.QuadraticBezierCurve3(start, control, end);
+  // Extend the straight trunk toward the breakwater ring (ring south edge at z = ISLAND.z + 203).
+  const end = V(ISLAND.x + 8, 0, ISLAND.z + 194);
+  const trunk = new THREE.LineCurve3(start, end);
   const planks = [], bridges = [], decks = [];
+  const deckY = VILLA_DECK_Y;
+  const bridgeY = deckY - 0.01;
 
-  const addPath = (curve, n, halfW = 0.9, postEvery = 2) => {
+  const addPath = (curve, n, halfW = 0.9, postEvery = 2, skipPost = null) => {
     for (let i = 0; i < n; i++) {
       const a = curve.getPoint(i / n), b = curve.getPoint((i + 1) / n);
       const mid = a.clone().add(b).multiplyScalar(0.5);
       const ry = Math.atan2(b.x - a.x, b.z - a.z);
-      planks.push({ x: mid.x, z: mid.z, ry, halfW, halfL: a.distanceTo(b) * 0.54, y: 1.23 });
-      if (i % postEvery === 0) for (const s of [-0.75, 0.75]) {
+      planks.push({ x: mid.x, z: mid.z, ry, halfW, halfL: a.distanceTo(b) * 0.54, y: deckY });
+      if (i % postEvery === 0 && !(skipPost && skipPost(mid))) for (const s of [-0.75, 0.75]) {
         const px = mid.x + Math.cos(ry) * s, pz = mid.z - Math.sin(ry) * s;
-        planks.push({ post: true, x: px, z: pz, ry, halfW: 0.085, halfL: 0.085, y: 0.65 });
+        planks.push({ post: true, x: px, z: pz, ry, halfW: 0.085, halfL: 0.085, y: 0.65, deckY });
       }
     }
   };
 
-  addPath(trunk, 44, 0.9);
+  // The whole boardwalk is flat at deckY (no hump); keep the yacht channel (z ≈ -4.65..-1.57) free of piles.
+  addPath(trunk, 60, 0.9, 2, (p) => p.z > -8.5 && p.z < 1.0);
 
-  // A short sloping board from the beach up to the first plank, so you can walk onto the jetty.
+  // A long sloping board from the inland sand up to the raised deck so the entrance stays walkable.
   const rampT = 0.02;
   const rampAt = trunk.getPoint(rampT);
   const tan0 = trunk.getTangent(rampT);
   const rampRy = Math.atan2(tan0.x, tan0.z);
-  const startD = Math.hypot(start.x - ISLAND.x, start.z - ISLAND.z);
-  const startA = Math.atan2(start.z - ISLAND.z, start.x - ISLAND.x);
+  const rampLen = 18;
+  const backX = rampAt.x - Math.sin(rampRy) * rampLen;
+  const backZ = rampAt.z - Math.cos(rampRy) * rampLen;
+  const startD = Math.hypot(backX - ISLAND.x, backZ - ISLAND.z);
+  const startA = Math.atan2(backZ - ISLAND.z, backX - ISLAND.x);
   const startY = ground(startD, startA, ISLAND) + 0.06;
-  const rampEndY = 1.23;
-  const rampLen = start.distanceTo(rampAt) + 1.2;
+  const rampEndY = deckY;
   const s0 = Math.sin(rampRy), c0 = Math.cos(rampRy);
   const rampX = rampAt.x - s0 * rampLen * 0.5, rampZ = rampAt.z - c0 * rampLen * 0.5;
   planks.push({ ramp: true, x: rampX, z: rampZ, ry: rampRy,
@@ -347,11 +355,12 @@ function villaLayout() {
 
   // Fronds are reverse-bow shaped: they leave the trunk outward-forward, then curl back toward the
   // mainland/trunk base (concave side toward the trunk base), like Palm Jumeirah's fronds.
+  // Four rows per side spread along the straight trunk (roots near z = 11, 29, 47, 63; ~18 m gaps).
   const fronds = [
-    { t: 0.62, L: 36 },
-    { t: 0.74, L: 44 },
-    { t: 0.85, L: 46 },
-    { t: 0.95, L: 38 },
+    { t: 0.5423, L: 36 },
+    { t: 0.6690, L: 42 },
+    { t: 0.7958, L: 44 },
+    { t: 0.9085, L: 34 },
   ];
   fronds.forEach(({ t, L }) => {
     const p = trunk.getPoint(t), tan = trunk.getTangent(t).normalize();
@@ -369,7 +378,7 @@ function villaLayout() {
           // inner side has one villa at the tip so neighbouring fronds' villas never overlap
           if (inner && u !== 0.80) continue;
           const ry = Math.atan2(hnx * hs, hnz * hs);
-          bridges.push({ x: hp.x + hnx * hs * 2.35, z: hp.z + hnz * hs * 2.35, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
+          bridges.push({ x: hp.x + hnx * hs * 2.35, z: hp.z + hnz * hs * 2.35, ry, halfW: 0.55, halfL: 1.8, y: bridgeY });
           decks.push({ x: hp.x + hnx * hs * 5.6, z: hp.z + hnz * hs * 5.6, ry, size: 1 });
         }
       }
@@ -377,12 +386,12 @@ function villaLayout() {
   });
 
   // a pair of villas on each side of the trunk near the beach
-  for (const t of [0.16, 0.26]) {
+  for (const t of [0.134, 0.218]) {
     const p = trunk.getPoint(t), tan = trunk.getTangent(t).normalize();
     const nx = tan.z, nz = -tan.x;
     for (const side of [-1, 1]) {
       const ry = Math.atan2(nx * side, nz * side);
-      bridges.push({ x: p.x + nx * side * 2.35, z: p.z + nz * side * 2.35, ry, halfW: 0.55, halfL: 1.8, y: 1.22 });
+      bridges.push({ x: p.x + nx * side * 2.35, z: p.z + nz * side * 2.35, ry, halfW: 0.55, halfL: 1.8, y: bridgeY });
       decks.push({ x: p.x + nx * side * 5.6, z: p.z + nz * side * 5.6, ry, size: 1 });
     }
   }
@@ -439,7 +448,7 @@ export function islandDeckAt(x, z) {
     const dx = x - cx, dz = z - cz;
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     if (Math.abs(lx) <= 2.9 * d.size + margin && Math.abs(lz) <= 3.15 * d.size + margin) {
-      top = Math.max(top, 1.43 * d.size);
+      top = Math.max(top, 1.43 * d.size + VILLA_DECK_LIFT);
     }
   }
   return top;
@@ -506,21 +515,28 @@ function villas() {
   const box = (material, x, y, z, sx, sy, sz, ry = 0, rx = 0) => put(material, cube, x, y, z, { sx, sy, sz, ry, rx });
 
   const { planks, bridges, decks } = villaLayout();
+  const lift = VILLA_DECK_LIFT;
   for (const p of planks) {
-    if (p.post) box(post, p.x, -0.2, p.z, 0.17, 2.7, 0.17, p.ry);
-    else if (p.ramp) {
+    if (p.post) {
+      const topY = (p.deckY ?? VILLA_DECK_Y) - 0.08;
+      const bottomY = -1.55;
+      box(post, p.x, (topY + bottomY) / 2, p.z, 0.17, topY - bottomY, 0.17, p.ry);
+    } else if (p.ramp) {
       // sloping board between the beach and the first level plank
       const c = Math.cos(p.ry), s = Math.sin(p.ry);
       const length = p.halfL * 2;
       const rx = Math.atan2(p.y - p.startY, length);
       box(deck, p.x, (p.startY + p.y) / 2 - 0.08, p.z, 1.8, 0.16, Math.hypot(length, p.y - p.startY), p.ry, -rx);
-    } else box(deck, p.x, 1.15, p.z, 1.8, 0.16, p.halfL * 2 / 1.08, p.ry);
+    } else box(deck, p.x, VILLA_DECK_Y - 0.08, p.z, 1.8, 0.16, p.halfL * 2 / 1.08, p.ry);
   }
 
   const roof = roofGeometry(3.5, 3.4, 1.05, 2.5, 5);
   const villa = (at, ry, size = 1) => {
     frame.compose(at, new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), ry), V(size, size, size));
-    for (const x of [-2.5, 0, 2.5]) for (const z of [-2.2, 0.4, 3.1]) box(post, x, -0.3, z, 0.2, 3.2, 0.2);
+    const postTop = 1.3;
+    const postBottom = (-2.2 - lift) / size;
+    for (const x of [-2.5, 0, 2.5]) for (const z of [-2.2, 0.4, 3.1])
+      box(post, x, (postTop + postBottom) / 2, z, 0.2, postTop - postBottom, 0.2);
     box(deck, 0, 1.34, 0.45, 5.8, 0.18, 6.3);
     box(white, 0, 1.2, 0.45, 5.86, 0.12, 6.36);
     box(timber, 0, 2.52, -0.75, 4.5, 2.2, 3.4);
@@ -544,14 +560,16 @@ function villas() {
     // rail and a ladder down into the lagoon
     for (let x = -2.7; x <= 2.71; x += 0.45) if (Math.abs(x) > 0.5) box(post, x, 1.8, 3.5, 0.05, 0.75, 0.05);
     for (const x of [-1.65, 1.65]) box(deck, x, 2.18, 3.5, 2.2, 0.08, 0.1);
-    for (const x of [-0.32, 0.32]) box(post, x, 0.55, 3.75, 0.06, 2.0, 0.06, 0, -0.18);
-    for (let y = 0.2; y < 1.3; y += 0.27) box(deck, 0, y, 3.75 - (y - 0.55) * 0.18, 0.62, 0.05, 0.12);
+    const ladderTop = 1.3;
+    const ladderBottom = (-1.5 - lift) / size;
+    for (const x of [-0.32, 0.32]) box(post, x, (ladderTop + ladderBottom) / 2, 3.75, 0.06, ladderTop - ladderBottom, 0.06, 0, -0.18);
+    for (let y = ladderBottom; y < 1.25; y += 0.27) box(deck, 0, y, 3.75 - (y - 0.55) * 0.18, 0.62, 0.05, 0.12);
   };
 
   frame.identity();
-  for (const b of bridges) box(deck, b.x, 1.15, b.z, 1.1, 0.14, 3.6, b.ry);
+  for (const b of bridges) box(deck, b.x, b.y - 0.07, b.z, 1.1, 0.14, 3.6, b.ry);
   for (const d of decks) {
-    const at = V(d.x, 0, d.z), ry = d.ry, size = d.size;
+    const at = V(d.x, lift, d.z), ry = d.ry, size = d.size;
     villa(at, ry, size);
   }
 

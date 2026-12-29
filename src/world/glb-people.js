@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { VIEW_ANGULAR } from '../core/visibility.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { beachLoungerSpot, islandGroundAt, islandShore } from './island.js';
+import { beachLoungerSpot, islandDeckAt, islandGroundAt, islandShore } from './island.js';
 import { ISLAND } from './layout.js';
 import { createSwimRoute } from './swim-route.js';
 import { waveHeight } from './waves.js';
@@ -149,7 +149,6 @@ export async function createGlbPeople(yacht) {
 
   // --- around the beach loungers ---
   const beach = [
-    { url: beachAssets.emerald_green_bikini.url, height: 1.66, along: -1.4, sea: -0.7, yaw: 2.3, patch: true },
     { url: beachAssets.teal_bikini_model.url, height: 1.67, along: 1.1, sea: -0.9, yaw: 0.4, patch: false },
     // Sasha faces local +Z: rotate her toward the same sea direction as the loungers.
     { name: 'sasha', url: beachAssets.sasha.url, height: 1.64, along: 2.5, sea: 0.2, yaw: Math.atan2(outX, outZ), upright: true },
@@ -178,6 +177,23 @@ export async function createGlbPeople(yacht) {
     } catch (error) {
       console.warn('[glb] beach person failed', p.url, error);
     }
+  }
+
+  // --- standing on the straight villa boardwalk near the breakwater ring centre ---
+  try {
+    const gltf = await loader.loadAsync(beachAssets.emerald_green_bikini.url);
+    await patchSpecGloss(gltf);
+    const person = prepare(gltf, 1.66);
+    const x = ISLAND.x + 7, z = ISLAND.z + 153; // breakwater ring centre (trunk runs through it)
+    const y = islandDeckAt(x, z);
+    if (!Number.isFinite(y)) throw new Error('No boardwalk deck at ring centre');
+    person.holder.position.set(x, y, z);
+    person.holder.rotation.y = 0; // face +Z along the straight boardwalk toward the breakwater
+    group.add(person.holder);
+    parts.push(person);
+    addSurface(person, person.holder, person.height);
+  } catch (error) {
+    console.warn('[glb] boardwalk person failed', error);
   }
 
   // Root motion belongs to the route, not the clip (which also advances its hips).
