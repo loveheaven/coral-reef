@@ -33,7 +33,6 @@ import { createHud } from './ui/hud.js';
 import { createProjectIsland, TIME_PRESETS, WEATHER_PRESETS } from './world/project-island.js';
 
 import { createIslandWater } from './world/island-water.js';
-import { createReefMarker } from './world/reef-marker.js';
 import { islandGroundAt, islandDeckAt } from './world/island.js';
 import { toIslandLocal } from './island/world/placement.ts';
 
@@ -157,10 +156,6 @@ async function main() {
   systems.push(surface);
   const islandWater = createIslandWater({ hf: projectIsland.hf, lowQuality: qualityName === 'low' });
   scene.add(islandWater.mesh);
-  // red 2px marker ring on the sea surface around the reef life zone (corals, turtle, jellyfish)
-  const reefMarker = createReefMarker();
-  scene.add(reefMarker.mesh);
-  systems.push(reefMarker);
 
   // Walkable land anywhere in the scene: both islands. Returns -Infinity over water.
   // Heightfield.height returns -70 outside the baked 2048 m square and negative slopes offshore;
@@ -445,7 +440,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
-    projectIsland, islandWater, reefMarker, timeState, weatherState, overviewState, islandGround,
+    projectIsland, islandWater, timeState, weatherState, overviewState, islandGround,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {

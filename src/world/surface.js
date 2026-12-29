@@ -19,7 +19,7 @@ import { detailTexture } from '../render/surface-detail.js';
 import { oceanU } from '../island/water/Ocean.ts';
 import { ISLAND_SHALLOW_DEPTH, ISLAND_WATER_RADIUS } from './island-approach.js';
 import { heightLookup } from '../island/world/Terrain.ts';
-import { islandXZ } from '../island/world/placement.ts';
+import { ISLAND_PLACEMENT, islandXZ } from '../island/world/placement.ts';
 
 // The baked reef map covers the reef, the island and a wide deep-water rim.
 // Past the map edge the sampler clamps, so the rim is baked as uniform deep
@@ -72,7 +72,17 @@ export function makeReefMap() {
       // falloff broken up by low-frequency noise reads as open ocean instead.
       const du = (i / res - 0.5) * 2, dv = (j / res - 0.5) * 2;
       const wobble = fbm2(x * 0.011 + 3.7, z * 0.011 - 8.1, 3) * 0.18;
-      const rim = THREE.MathUtils.smoothstep(Math.hypot(du, dv) + wobble, 0.74, 0.99);
+      let rim = THREE.MathUtils.smoothstep(Math.hypot(du, dv) + wobble, 0.74, 0.99);
+      // The island's 950 m ownership circle meets the reef's shallow flat: instead of a clean circular cut,
+      // let deep water reach out in a noise-warped edge (950 .. ~1035 m from the island centre).
+      // r <= 950 is always deep so it stays aligned with island-water.js's deep outer ring.
+      const rIsland = Math.hypot(ISLAND_PLACEMENT.x - x, ISLAND_PLACEMENT.z - z);
+      if (rIsland < ISLAND_WATER_RADIUS + 140) {
+        const wav = fbm2(x * 0.014 + 11.3, z * 0.014 - 4.7, 3) * 0.5 + 0.5;
+        const edge = ISLAND_WATER_RADIUS + wav * 90;
+        const islandDeep = 1 - THREE.MathUtils.smoothstep(rIsland, edge, edge + 45);
+        rim = Math.max(rim, islandDeep);
+      }
       c.lerp(deep, rim);
       c.convertLinearToSRGB();
       const depth = THREE.MathUtils.clamp(-y / 30, 0, 1);
@@ -150,10 +160,14 @@ export function createSurface(islandHf = null, reefMapTex = null) {
     const P = positionWorld;
     // Inside the 950 m island circle, island-water.js draws the shallow band; the coral reef surface
     // draws the deep water both inside and outside the circle (same mesh, waves, normals, colour).
+    const islandLocal = islandXZ(P.xz);
+    const inIslandCircle = length(islandLocal).lessThanEqual(ISLAND_WATER_RADIUS);
+    let islandDepth = null;
     if (islandGroundAt) {
-      const islandLocal = islandXZ(P.xz);
       const g = islandGroundAt(islandLocal);
-      Discard(g.greaterThan(-ISLAND_SHALLOW_DEPTH).and(length(islandLocal).lessThanEqual(ISLAND_WATER_RADIUS)));
+      // the island's shallow band (< ISLAND_SHALLOW_DEPTH) is drawn by island-water.js with its own surf shader
+      Discard(g.greaterThan(-ISLAND_SHALLOW_DEPTH).and(inIslandCircle));
+      islandDepth = g.negate();
     }
     const toP = P.sub(cameraPosition);
     const dist = length(toP);
@@ -227,10 +241,9 @@ export function createSurface(islandHf = null, reefMapTex = null) {
 
     // column colour: what the water itself sends up, deeper and bluer off the reef
     const reefDepthHere = texture(reefMap, mapUV(P.xz)).a.mul(30);
-    // Inside the island circle only the deep water (island depth >= ISLAND_SHALLOW_DEPTH) reaches here:
-    // force the same deep reef shading as open water so the 950 m boundary has identical colour/normals.
-    const inIslandCircle = length(islandXZ(P.xz)).lessThanEqual(ISLAND_WATER_RADIUS);
-    const depthHere = select(inIslandCircle, float(30), reefDepthHere);
+    // Inside the island circle only the island's deep water (heightmap depth >= ISLAND_SHALLOW_DEPTH) reaches
+    // here, and it keeps its real heightmap depth instead of reefMap (whose far field is shallow reef sand).
+    const depthHere = islandDepth ? select(inIslandCircle, islandDepth, reefDepthHere) : reefDepthHere;
     const lagoon = mix(color('#35d6d2'), color('#13a8c9'), smoothstep(2.5, 7, depthHere));
     const patches = texture(reefMap, mapUV(P.xz)).rgb;
     const reefShade = smoothstep(0.62, 0.3, dot(patches, vec3(0.33))).mul(smoothstep(9, 6, depthHere));

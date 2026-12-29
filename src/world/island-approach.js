@@ -1,6 +1,6 @@
 // Where the ported island sits in the reef's world, and the disc of sea whose surface it owns.
 // The island is rotated 180° about y and moved to ISLAND_PLACEMENT, so world (x, z) is island-local (x0 - x, z0 - z).
-export const ISLAND_WORLD = { x: 1100, z: -260 };
+export const ISLAND_WORLD = { x: 1121.213, z: -281.213 };
 /** hard ownership radius of the ported island: land (max radius ~921 m) + its shallow water; outside is coral reef */
 export const ISLAND_WATER_RADIUS = 950;
 /** water depth (m) where the island's shallow band ends; deeper water is drawn by the reef's own surface */
