@@ -648,7 +648,15 @@ export class Vegetation {
       const sp = spOf.get(m)!;
       let l = lists.get(sp);
       if (!l) lists.set(sp, (l = []));
-      const y = hf.height(x, z) - sink * (m.sink ?? 1) * scale * m.radius;
+      // settle on the lowest ground under the footprint (not the centre height): on a steep bank the centre can be a
+      // metre above the downhill side and the boulder then hangs in the air over it
+      const rad = m.radius * scale * 0.6;
+      let hBase = hf.height(x, z);
+      for (let k = 0; k < 8; k++) {
+        const a = k * Math.PI / 4;
+        hBase = Math.min(hBase, hf.height(x + Math.cos(a) * rad, z + Math.sin(a) * rad));
+      }
+      const y = hBase - sink * (m.sink ?? 1) * scale * m.radius;
       l.push(x, y, z, r.next() * 6.28, scale, r.next());
       if (scale * m.radius > 0.6) this.colliders.circle(x, z, scale * m.radius * 0.8, y - 2, y + scale * m.radius * 1.6);
     };

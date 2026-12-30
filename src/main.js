@@ -261,7 +261,9 @@ async function main() {
   };
   const inlandWater = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return inLake(lx, lz) || poolSurfaceAt(lx, lz) > -Infinity;
+    // all island fresh water is no-dive: diving hides the avatar under the surface, which made deep river pockets look
+    // as if Sasha vanished on entry
+    return inLake(lx, lz) || poolSurfaceAt(lx, lz) > -Infinity || riverWaterAt(lx, lz) > -Infinity;
   };
   const wadeDepth = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);

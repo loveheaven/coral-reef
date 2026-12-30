@@ -502,7 +502,7 @@ export class River {
     const wFoam = wS.x.mul(wIn);
     const wAir = wS.y.mul(wIn);
     const lakeMask = Fn(() => {
-      Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.03));
+      Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.30 * 1.30));
       Discard(ground.greaterThan(LAKE.level + 0.03));
       return smoothstep(0.0, 0.14, depth);
     })();
