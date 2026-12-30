@@ -175,6 +175,12 @@ async function main() {
     const pl = projectIsland.hf.meta.pool;
     return Math.hypot(lx - pl.p[0], lz - pl.p[1]) < pl.r + 1.0 ? pl.level : -Infinity;
   };
+  // the pool surface also claims a few metres beyond its basin at the falls foot, so the water lookup cannot jump
+  // up to the river lip 20 m above when swimming against the cliff (that floated Sasha up to the top of the falls)
+  const poolSurfaceAt = (lx, lz) => {
+    const pl = projectIsland.hf.meta.pool;
+    return Math.hypot(lx - pl.p[0], lz - pl.p[1]) < pl.r + 3.5 ? pl.level : -Infinity;
+  };
   const riverWaterAt = (lx, lz) => {
     let best = -Infinity, bestD = Infinity;
     for (const s of projectIsland.hf.river) {
@@ -223,7 +229,7 @@ async function main() {
   const waterHeight = (x, z, time) => {
     const [lx, lz] = toIslandLocal(x, z);
     if (inLake(lx, lz)) return lakeSurfaceAt(lx, lz, time);
-    const pw = poolWaterAt(lx, lz);
+    const pw = poolSurfaceAt(lx, lz);
     if (pw > -Infinity) return pw + 0.01;
     const rw = riverWaterAt(lx, lz);
     if (rw > -Infinity) return rw + 0.01;
@@ -237,7 +243,7 @@ async function main() {
   };
   const inlandWater = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return inLake(lx, lz) || poolWaterAt(lx, lz) > -Infinity;
+    return inLake(lx, lz) || poolSurfaceAt(lx, lz) > -Infinity;
   };
   const wadeDepth = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);

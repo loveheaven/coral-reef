@@ -436,7 +436,19 @@ export function createSwimmer({
       }
     }
 
+    const wasX = position.x, wasZ = position.z;
     position.addScaledVector(velocity, dt);
+    if (state === 'float' || state === 'under') {
+      // rock walls / steep banks above the waterline are solid: do not swim through cliffs or the falls face
+      const gNew = groundAt(position.x, position.z);
+      const wNew = waterAt(position.x, position.z, time);
+      if (Number.isFinite(gNew) && gNew > wNew + 0.9) {
+        position.x = wasX;
+        position.z = wasZ;
+        velocity.x = 0;
+        velocity.z = 0;
+      }
+    }
 
     // ---------- the surface ----------
     if (state === 'under') {
