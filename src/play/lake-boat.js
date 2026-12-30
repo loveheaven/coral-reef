@@ -1,6 +1,6 @@
 // A small rowboat moored on the island lake (see LAKE in island/world/layout.ts).
 // Board with B near the boat, steer with W/S + A/D (Shift faster), alight near the shore with B.
-// F teleports Sasha to the river/lake junction (Shift+F: the island spawn beach).
+// F teleports Sasha to the river mouth at the lake entrance (Shift+F: the island spawn beach).
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { uv, texture, vec2, float, smoothstep, vec4, vec3, mix } from 'three/tsl';
@@ -9,8 +9,8 @@ import { ISLAND_PLACEMENT } from '../island/world/placement.ts';
 import { laceTex } from '../island/water/surf.ts';
 
 const CX = LAKE.p[0], CZ = LAKE.p[1], RX = LAKE.rx, RZ = LAKE.rz, LEVEL = LAKE.level;
-// moored at the river/lake junction (west mouth of the lake)
-const MOOR = { x: 217, z: -51 };
+// moored at the east outlet mouth, where the river that runs down to the sea enters the lake
+const MOOR = { x: 356, z: -90 };
 const BOARD_RADIUS = 20;
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const toLocal = (wx, wz) => [ISLAND_PLACEMENT.x - wx, ISLAND_PLACEMENT.z - wz];
@@ -181,8 +181,8 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     sw.setPose([wx, wy, wz], [lookWx, wy - 0.25, lookWz]);
     sw.release();
   };
-  // F: the debugging spot at the river/lake junction (west shore beside the moored boat, looking over the lake)
-  const JUNCTION = { x: 201.5, z: -55.1 };
+  // F: the debugging spot on the bank where the river reaches the lake (east mouth, beside the moored boat)
+  const JUNCTION = { x: 372, z: -100 };
   const teleportToIsland = (sw) => teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(CX, CZ));
   const teleportToSpawn = (sw) => {
     const [lx, lz] = SPAWN.player;
