@@ -163,6 +163,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     const dir = new THREE.Vector3().subVectors(look, p);
     dir.y = 0; dir.normalize();
     sw.setPose([p.x, p.y, p.z], [p.x + dir.x * 8, p.y - 0.35, p.z + dir.z * 8]);
+    sw.release();
   };
   const teleportToIsland = (sw) => {
     if (riding) {
