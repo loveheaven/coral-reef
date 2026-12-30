@@ -187,12 +187,25 @@ async function main() {
     return -Infinity;
   };
   const riverWaterAt = (lx, lz) => {
+    // interpolate along the river polyline (nearest-sample lookup stepped by metres on steep reaches and made the
+    // water level jump between samples, drowning / floating the swimmer on the cascade)
+    const r = projectIsland.hf.river;
     let best = -Infinity, bestD = Infinity;
-    for (const s of projectIsland.hf.river) {
-      const d = Math.hypot(lx - s.x, lz - s.z);
-      if (d < s.w / 2 + 1.2 && d < bestD) { bestD = d; best = s.water; }
+    for (let i = 0; i < r.length - 1; i++) {
+      const a = r[i], b = r[i + 1];
+      const vx = b.x - a.x, vz = b.z - a.z;
+      const l2 = vx * vx + vz * vz || 1e-9;
+      let t = ((lx - a.x) * vx + (lz - a.z) * vz) / l2;
+      t = Math.max(0, Math.min(1, t));
+      const px = a.x + vx * t, pz = a.z + vz * t;
+      const d = Math.hypot(lx - px, lz - pz);
+      const half = (a.w + (b.w - a.w) * t) * 0.5 + 1.2;
+      if (d < half && d < bestD) {
+        bestD = d;
+        best = a.water + (b.water - a.water) * t;
+      }
     }
-    return best;
+    return bestD < Infinity ? best : -Infinity;
   };
   const islandGround = (x, z) => {
     const reef = islandGroundAt(x, z);
@@ -447,6 +460,8 @@ async function main() {
       mirrorCam.position.y - mirrorFwd.y,
       mirrorCam.position.z + mirrorFwd.z,
     );
+    mirrorCam.coordinateSystem = THREE.WebGLCoordinateSystem;
+    mirrorCam.reversedDepth = false;
     mirrorCam.fov = cam.fov;
     mirrorCam.aspect = cam.aspect;
     mirrorCam.near = cam.near;
@@ -471,6 +486,15 @@ async function main() {
     pe[6] = mirrorClip.y;
     pe[10] = mirrorClip.z + 1.0 - 0.003;
     pe[14] = mirrorClip.w;
+    // the oblique clip above is built in the WebGL clip convention (z in [-1, 1]); on WebGPU remap the z row to
+    // [0, 1] (z_wgpu = (z_gl + w) / 2), then mark the camera so the renderer does not rebuild the projection
+    if (renderer.coordinateSystem !== THREE.WebGLCoordinateSystem) {
+      pe[2] *= 0.5;
+      pe[6] *= 0.5;
+      pe[10] = (pe[10] + pe[11]) * 0.5;
+      pe[14] = (pe[14] + pe[15]) * 0.5;
+    }
+    mirrorCam.coordinateSystem = renderer.coordinateSystem;
     // hide the water surfaces while rendering the reflection
     const hidden = [projectIsland.river.group, islandWater.mesh, surface.mesh];
     const saved = hidden.map((o) => o.visible);
