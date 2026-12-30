@@ -32,6 +32,7 @@ export class Terrain {
   private ranges: number[] = [];
   private baseRanges: number[] = [];
   private lodScaleNow = 1;
+  private lodKeepNow = 0;
   private minMax: Float32Array[] = [];
   private morphU: N;
   readonly heightAt: N;
@@ -140,13 +141,16 @@ export class Terrain {
     }
   }
 
-  /** runtime multiplier on the LOD split distances (1 = the preset's own scale; see project-island.js far LOD) */
-  setLodScale(scale: number) {
-    if (Math.abs(scale - this.lodScaleNow) < 1e-3) return;
+  /** runtime multiplier on the LOD split distances (1 = the preset's own scale; see project-island.js far LOD).
+   *  `keep` (metres) leaves the nearest range(s) below that distance untouched (on-land far cutoff). */
+  setLodScale(scale: number, keep = 0) {
+    if (Math.abs(scale - this.lodScaleNow) < 1e-3 && Math.abs(keep - this.lodKeepNow) < 1e-3) return;
     this.lodScaleNow = scale;
+    this.lodKeepNow = keep;
     const arr = (this.morphU as unknown as { array: THREE.Vector2[] }).array;
     for (let i = 0; i < LEVELS; i++) {
-      const end = this.baseRanges[i] * scale;
+      const base = this.baseRanges[i];
+      const end = keep > 0 && base <= keep ? base : base * scale;
       this.ranges[i] = end;
       const prev = i > 0 ? this.ranges[i - 1] : 0;
       arr[i]?.set(prev + (end - prev) * 0.6, end * 0.98);

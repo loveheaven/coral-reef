@@ -224,7 +224,15 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     const target = lodTier === 0 ? 1 : lodTier === 1 ? 0.6 : 0.4;
     lodBiasNow = Math.min(1, target / Math.max(baseLod, 1e-3));
     veg.lodBias = lodBiasNow;
-    terrain.setLodScale(lodBiasNow);
+    if (onIslandLand) {
+      // on the island keep every near/mid LOD switch as is; only pull in the farthest tree/terrain detail
+      // (trees > 480 m, palms > 900 m, terrain beyond ~96 m), which is hidden by the canopy shell and haze anyway
+      veg.farScale = 0.6;
+      terrain.setLodScale(0.6, 96);
+    } else {
+      veg.farScale = 1;
+      terrain.setLodScale(lodBiasNow, 0);
+    }
   };
   const envMaterials = [];
   let lastEnvTex = null;

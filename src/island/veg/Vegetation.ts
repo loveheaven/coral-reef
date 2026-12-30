@@ -777,6 +777,10 @@ export class Vegetation {
   /** runtime multiplier on every species' LOD distances (1 = the preset's baked scale; see project-island.js far LOD) */
   lodBias = 1;
   private lastBias = 1;
+  /** on-land far cutoff only: shrinks the farthest LOD reach of tall/wide species (> 150 m), leaving all nearer LOD
+   *  switches and ground-cover draw distances untouched so nothing pops in the near field */
+  farScale = 1;
+  private lastFarScale = 1;
 
   update(camera: THREE.PerspectiveCamera, shadowNear: number, force = false) {
     this.frame++;
@@ -788,9 +792,11 @@ export class Vegetation {
     // culled against a frustum 6 degrees wider than the view, so the camera can turn ~3 degrees (or walk 1.2 m)
     // before the lists need rebuilding: fewer instance-buffer uploads while the camera swings
     const bias = this.lodBias;
-    const moved = cam.distanceTo(this.lastCam) > 1.2 || dir.angleTo(this.lastDir) > 0.05 || this.reach !== this.lastReach || bias !== this.lastBias;
+    const far = this.farScale;
+    const moved = cam.distanceTo(this.lastCam) > 1.2 || dir.angleTo(this.lastDir) > 0.05 || this.reach !== this.lastReach || bias !== this.lastBias || far !== this.lastFarScale;
     this.lastReach = this.reach;
     this.lastBias = bias;
+    this.lastFarScale = far;
     // the frame after priming re-culls so the collapsed instances go away
     // (nothing in the lists depends on anything but the camera: a periodic re-cull of a still camera only re-uploaded
     // megabytes of identical instances, a 40-80 ms stall every 20th frame whenever the GPU queue was full)
@@ -817,15 +823,20 @@ export class Vegetation {
     const cx = cam.x, cy = cam.y, cz = cam.z;
     for (const sp of this.species) {
       const nL = sp.lods.length;
-      const maxD = sp.lods[nL - 1].maxDist * bias * (sp.shrink ? this.reach : 1);
+      const last = nL - 1;
+      const baseMax = sp.lods[last].maxDist;
+      // far cutoff: only the last LOD's reach of tall/wide species; never closer than 150 m, never touching shorter
+      // layers (ground cover / understory pop near the camera would be visible)
+      const farMax = far < 1 && baseMax > 150 ? Math.max(150, baseMax * far) : baseMax;
+      const maxD = farMax * bias * (sp.shrink ? this.reach : 1);
       const maxD2 = maxD * maxD;
       counts.length = nL;
       counts.fill(0);
       const caps = sp.meshes.map((row) => row[0].data.count);
       const mats = sp.meshes.map((row) => row[0].mesh.instanceMatrix.array as Float32Array);
       const datas = sp.meshes.map((row) => row[0].data.array as Float32Array);
-      const lim2 = sp.lods.map((l) => {
-        const d = l.maxDist * bias;
+      const lim2 = sp.lods.map((l, i) => {
+        const d = (i === last ? farMax : l.maxDist) * bias;
         return d * d;
       });
       const small = sp.radius < 1.5;
