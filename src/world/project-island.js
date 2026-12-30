@@ -209,8 +209,13 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   let lodTier = 0; // 0 < 150 m (full), 1 150-400 m (0.6), 2 > 400 m (0.4)
   let lodBiasNow = 1;
   let lastCoastDist = 0;
+  let onIslandLand = false;
   const applyLod = () => {
-    const d = coastDistance(localCam.position.x, localCam.position.z);
+    const lx = localCam.position.x, lz = localCam.position.z;
+    // On the island itself always keep full detail: there the distance to the coast grows as you walk inland, and
+    // shrinking LOD distances there made ground plants / trees pop in right in front of the camera.
+    onIslandLand = hf.height(lx, lz) > 0.1;
+    const d = onIslandLand ? 0 : coastDistance(lx, lz);
     lastCoastDist = d;
     // +-5 m hysteresis at each boundary so swimming along it does not flip every frame
     if (lodTier === 0) { if (d > 155) lodTier = d > 405 ? 2 : 1; }
@@ -472,6 +477,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
       lodTier,
       lodBias: +lodBiasNow.toFixed(3),
       coastDist: +lastCoastDist.toFixed(1),
+      onIslandLand,
       postFlash: +(post?.flash?.value ?? 0).toFixed(3),
       rainGroupVisible: weather.group.visible,
     }),
