@@ -50,7 +50,7 @@ export function coralHeights(colonies) {
 export function createSwimmer({
   camera, element, colonies, coralTop = coralHeights(colonies),
   islandGround = () => -Infinity, islandWaterLevel = null, waterBottom = () => -Infinity,
-  noDive = () => false,
+  noDive = () => false, wadeDepth = () => 0.35,
 }) {
   const groundAt = islandGround;
   const waterAt = islandWaterLevel || ((x, z, time) => waveHeight(x, z, time));
@@ -291,7 +291,7 @@ export function createSwimmer({
       position.x += velocity.x * dt;
       position.z += velocity.z * dt;
       const g2 = groundAt(position.x, position.z);
-      if (!Number.isFinite(g2) || g2 < wy - 0.55) {
+      if (!Number.isFinite(g2) || g2 < wy - wadeDepth(position.x, position.z)) {
         const vh = Math.hypot(velocity.x, velocity.z);
         const ledge = position.y - EYE_HEIGHT - wy;
         if (input.boost && input.forward > 0.2 && vh > 2.0) {
@@ -347,7 +347,7 @@ export function createSwimmer({
     }
     // wading ashore: once the sand rises to your chest, step out onto the land.
     // Do not snap up onto raised decks/viaducts (4m above the water): only a low shoreline (<= 0.8m above the sea) is climbable.
-    if (state !== 'under' && ground > wy - 0.35 && ground <= wy + 0.8 && position.y < ground + EYE_HEIGHT + 0.55 && position.y > wy - 0.1) {
+    if (state !== 'under' && ground > wy - wadeDepth(position.x, position.z) && ground <= wy + 0.8 && position.y < ground + EYE_HEIGHT + 0.55 && position.y > wy - 0.1) {
       setState('walk');
       position.y = ground + EYE_HEIGHT;
       velocity.y = 0;

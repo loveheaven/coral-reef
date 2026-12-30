@@ -175,6 +175,14 @@ async function main() {
     const pl = projectIsland.hf.meta.pool;
     return Math.hypot(lx - pl.p[0], lz - pl.p[1]) < pl.r + 1.0 ? pl.level : -Infinity;
   };
+  const riverWaterAt = (lx, lz) => {
+    let best = -Infinity, bestD = Infinity;
+    for (const s of projectIsland.hf.river) {
+      const d = Math.hypot(lx - s.x, lz - s.z);
+      if (d < s.w / 2 + 1.2 && d < bestD) { bestD = d; best = s.water; }
+    }
+    return best;
+  };
   const islandGround = (x, z) => {
     const reef = islandGroundAt(x, z);
     const [lx, lz] = toIslandLocal(x, z);
@@ -217,18 +225,25 @@ async function main() {
     if (inLake(lx, lz)) return lakeSurfaceAt(lx, lz, time);
     const pw = poolWaterAt(lx, lz);
     if (pw > -Infinity) return pw + 0.01;
+    const rw = riverWaterAt(lx, lz);
+    if (rw > -Infinity) return rw + 0.01;
     return waveHeight(x, z, time);
   };
   const lakeBoat = await createLakeBoat({ scene, camera, hf: projectIsland.hf });
   const waterBottom = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return inLake(lx, lz) || poolWaterAt(lx, lz) > -Infinity ? projectIsland.hf.height(lx, lz) : -Infinity;
+    return inLake(lx, lz) || poolWaterAt(lx, lz) > -Infinity || riverWaterAt(lx, lz) > -Infinity
+      ? projectIsland.hf.height(lx, lz) : -Infinity;
   };
   const inlandWater = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
     return inLake(lx, lz) || poolWaterAt(lx, lz) > -Infinity;
   };
-  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater });
+  const wadeDepth = (x, z) => {
+    const [lx, lz] = toIslandLocal(x, z);
+    return !inLake(lx, lz) && riverWaterAt(lx, lz) > -Infinity ? 0.9 : 0.35;
+  };
+  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater, wadeDepth });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
   scene.add(sashaAvatar.footprints);
