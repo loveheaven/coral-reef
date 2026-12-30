@@ -212,7 +212,8 @@ export class Weather {
    * dark trees and rock and vanish against the bright sky.
    */
   private buildRain() {
-    const count = Q.rainParticles;
+    // slightly fewer streaks than the original island count: cleaner, less "wall of rain"
+    const count = Math.round(Q.rainParticles * 0.7);
     const m = new THREE.SpriteNodeMaterial();
     m.transparent = true;
     m.mrtNode = effectMRT();
@@ -241,10 +242,10 @@ export class Weather {
     const vv = cameraViewMatrix.mul(vec4(vel, 0)).xy;
     const dist = length(p.sub(cameraPosition));
     m.rotationNode = atan(vv.x.negate(), vv.y);
-    m.scaleNode = vec2(max(float(0.006), dist.mul(0.0018)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 46)).max(0.04));
+    m.scaleNode = vec2(max(float(0.006), dist.mul(0.0018)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 52)).max(0.035));
     const fade = smoothstep(0.7, 2.5, dist).mul(smoothstep(30, 16, dist));
     const keep = smoothstep(seed.z.sub(0.02), seed.z, rainU.intensity);
-    const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.62).mul(smoothstep(0.0, 0.15, rainU.intensity));
+    const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.55).mul(smoothstep(0.0, 0.15, rainU.intensity));
     // a drop is a little lens showing the sky above and the darker ground below: a little darker than the rain deck
     // behind it (about 0.4 of the clear sky's luminance 15 degrees up), so it vanishes against the sky and shows
     // against trees and rock
