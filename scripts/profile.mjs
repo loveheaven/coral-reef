@@ -92,6 +92,13 @@ const toggles = {
     'R.projectIsland.update = R._piUpdate; R.projectIsland.group.visible = R._piVis ?? true',
   ],
   'sky background': ['R._bgNode = R.scene.backgroundNode; R.scene.backgroundNode = null', 'R.scene.backgroundNode = R._bgNode'],
+  ...Object.fromEntries(['terrain', 'vegetation', 'canopy', 'village', 'lighthouse', 'river', 'rockkit', 'birds', 'spray'].map((name) => [
+    `pi ${name}`,
+    [
+      `R._piObj = R._piObj ?? {}; R._piObj['${name}'] = R.projectIsland.group.getObjectByName('${name}'); R._piVis = R._piVis ?? {}; if (R._piObj['${name}']) { R._piVis['${name}'] = R._piObj['${name}'].visible; R._piObj['${name}'].visible = false; }`,
+      `if (R._piObj?.['${name}']) R._piObj['${name}'].visible = R._piVis?.['${name}'] ?? true`,
+    ],
+  ])),
   'glb fauna': [
     'R._gf = R.scene.getObjectByName("glb-fauna"); R._gfVis = R._gf?.visible; if (R._gf) R._gf.visible = false',
     'if (R._gf) R._gf.visible = R._gfVis ?? true',
