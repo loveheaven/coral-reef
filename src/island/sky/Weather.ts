@@ -247,13 +247,13 @@ export class Weather {
     const fade = smoothstep(0.7, 2.5, dist).mul(smoothstep(30, 16, dist));
     const keep = smoothstep(seed.z.sub(0.02), seed.z, rainU.intensity);
     const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.46).mul(smoothstep(0.0, 0.15, rainU.intensity));
-    // neutral blue-grey mid-tone: lighter than dark forest/rock but darker than bright sea/sky, so rain
-    // reads on both dark and bright backgrounds without turning into black flecks
+    // pale translucent drops: use the same soft ambient light as the ground splashes instead of an almost black
+    // clear-sky-LUT colour, so they read as light rain against the overcast sky rather than black flecks
     const v = normalize(p.sub(cameraPosition));
     const lumRef = varying(dot(skyRadiance(normalize(vec3(v.x, 0.27, v.z))), vec3(0.2126, 0.7152, 0.0722)));
-    const dropLight = float(atmo.lightE).mul(1 / Math.PI).mul(0.42).max(lumRef.mul(0.35)).max(0.07);
+    const dropLight = float(atmo.lightE).mul(1 / Math.PI).mul(0.55).max(lumRef.mul(0.45)).max(0.06);
     const lit = dropLight.mul(float(1).add(rainU.flash.mul(3)));
-    m.colorNode = vec4(vec3(0.78, 0.86, 0.95).mul(lit), a);
+    m.colorNode = vec4(vec3(0.88, 0.93, 1.0).mul(lit), a);
     const across = abs(uv().x.sub(0.5)), along = uv().y;
     // colorNode.a already carries the rain alpha; opacityNode must only shape the streak, not multiply alpha twice
     m.opacityNode = smoothstep(0.5, 0.1, across).mul(smoothstep(0.0, 0.25, along)).mul(smoothstep(1.0, 0.7, along));
