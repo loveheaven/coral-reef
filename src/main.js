@@ -34,7 +34,7 @@ import { createHud } from './ui/hud.js';
 import { createProjectIsland, TIME_PRESETS, WEATHER_PRESETS } from './world/project-island.js';
 
 import { createIslandWater } from './world/island-water.js';
-import { islandGroundAt, islandDeckAt } from './world/island.js';
+import { islandGroundAt, islandDeckAt, islandSandAt } from './world/island.js';
 import { toIslandLocal } from './island/world/placement.ts';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
@@ -169,9 +169,34 @@ async function main() {
     const g = Math.max(reef, ported, islandDeckAt(x, z));
     return g > -0.6 ? g : -Infinity;
   };
+  // Sandy ground for footprints: both islands' beaches, never the boardwalk decks.
+  const sandAt = (x, z) => {
+    const reef = islandGroundAt(x, z);
+    const [lx, lz] = toIslandLocal(x, z);
+    const ported = projectIsland.hf.height(lx, lz);
+    const y = Math.max(reef, ported);
+    if (!(y > -0.6)) return null;
+    const deck = islandDeckAt(x, z);
+    if (Number.isFinite(deck) && deck > y - 0.05) return null;
+    if (ported > reef) {
+      if (projectIsland.hf.sand(lx, lz) < 0.35) return null;
+    } else if (!islandSandAt(x, z)) return null;
+    const e = 0.22;
+    const x0 = islandGround(x - e, z), x1 = islandGround(x + e, z);
+    const z0 = islandGround(x, z - e), z1 = islandGround(x, z + e);
+    const n = new THREE.Vector3(
+      Number.isFinite(x0) && Number.isFinite(x1) ? x0 - x1 : 0,
+      2 * e,
+      Number.isFinite(z0) && Number.isFinite(z1) ? z0 - z1 : 0,
+    ).normalize();
+    const wet = y < 0.9 ? 1 : 0;
+    const life = y < 0.5 ? 7 : wet ? 50 : 110;
+    return { y, n, wet, life };
+  };
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround });
-  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround });
+  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt });
   scene.add(sashaAvatar.holder);
+  scene.add(sashaAvatar.footprints);
   senses.listen(swimmer);
   const breach = createBreach({ swimmer, particles, post, renderer, camera, world });
   const audio = createLiveAudio({ swimmer, camera, fishes });
@@ -445,7 +470,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, sashaAvatar, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
-    projectIsland, islandWater, timeState, weatherState, overviewState, islandGround,
+    projectIsland, islandWater, timeState, weatherState, overviewState, islandGround, sandAt,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {

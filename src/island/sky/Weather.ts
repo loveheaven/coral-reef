@@ -8,7 +8,7 @@ import { effectMRT } from '../core/fx';
 import * as THREE from 'three/webgpu';
 import {
   Fn, float, fract, hash, instanceIndex, length, smoothstep, texture, uniform, uv, vec2, vec3, vec4, cameraPosition,
-  cameraViewMatrix, max, abs, atan, dot, normalize, varying, type N,
+  cameraViewMatrix, max, abs, atan, dot, normalize, varying, select, type N,
 } from '../core/tsl';
 import { clouds } from './Sky';
 import { atmo, skyRadiance } from './Atmosphere';
@@ -19,6 +19,9 @@ import { Rng } from '../core/noise';
 import { Q } from '../core/quality';
 import type { Heightfield } from '../world/Heightfield';
 import { HALF_WORLD, WORLD_SIZE } from '../world/layout';
+import { islandXZ } from '../world/placement';
+import { ISLAND } from '../../world/layout.js';
+import { islandGroundAt } from '../../world/island.js';
 
 export type WeatherKind = 'clear' | 'gathering' | 'rain' | 'clearing';
 export type WeatherPreset = 'clear' | 'cloudy' | 'rain' | 'storm';
@@ -215,6 +218,9 @@ export class Weather {
     m.mrtNode = effectMRT();
     m.depthWrite = false;
     m.blending = THREE.NormalBlending;
+    // Sprite positionNode is not reflected in positionWorld, so coral-reef's water fog node
+    // would treat every drop as if it sat at the world origin. Rain is not fogged anyway.
+    m.fog = false;
     const id = float(instanceIndex);
     const box = vec3(40, 24, 40);
     const seed = vec3(hash(id.mul(1.31)), hash(id.mul(7.77)), hash(id.mul(3.19)));
@@ -256,6 +262,25 @@ export class Weather {
     this.group.add(sprite);
   }
 
+  /** CPU-baked height texture for the coral island's sandy beach (splashes land on its sand, not waterline) */
+  private coralSplashTex = (() => {
+    const S = 128, BOX = 150;
+    const data = new Uint8Array(S * S * 4);
+    const x0 = ISLAND.x - BOX / 2, z0 = ISLAND.z - BOX / 2;
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const x = x0 + (i + 0.5) / S * BOX, z = z0 + (j + 0.5) / S * BOX;
+      const h = Math.max(0, islandGroundAt(x, z));
+      const v = Math.round(Math.min(1, h / 4) * 255);
+      const o = (j * S + i) * 4;
+      data[o] = v; data[o + 1] = v; data[o + 2] = v; data[o + 3] = 255;
+    }
+    const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.needsUpdate = true;
+    return { tex: t, x0, z0, box: BOX };
+  })();
+
   /** splashes: brief bright rings on the ground or the sea near the camera */
   private buildSplashes() {
     const count = Math.round(Q.rainParticles * 0.25);
@@ -263,15 +288,22 @@ export class Weather {
     m.transparent = true;
     m.mrtNode = effectMRT();
     m.depthWrite = false;
+    m.fog = false;
     const id = float(instanceIndex);
     const life = fract(rainU.time.mul(2.3).add(hash(id.mul(5.3))));
     const cycle = rainU.time.mul(2.3).add(hash(id.mul(5.3))).floor();
     const rx = hash(id.mul(11.1).add(cycle.mul(0.37))).sub(0.5).mul(26);
     const rz = hash(id.mul(17.3).add(cycle.mul(0.91))).sub(0.5).mul(26);
     const xz = vec2(cameraPosition.x.add(rx), cameraPosition.z.add(rz));
-    // coral-reef's sea surface: splashes land at the waterline near the camera
-    void this.hf.heightTex;
-    const y = float(0.06);
+    // Land on either island's ground where there is land, else the sea waterline.
+    const lxz = islandXZ(xz);
+    const portedGround = texture(this.hf.heightTex, lxz.add(HALF_WORLD).div(WORLD_SIZE)).level(0).r;
+    const cb = this.coralSplashTex;
+    const cu = xz.sub(vec2(cb.x0, cb.z0)).div(cb.box);
+    const inCoral = cu.x.greaterThan(0).and(cu.x.lessThan(1)).and(cu.y.greaterThan(0)).and(cu.y.lessThan(1));
+    const coralGround = texture(cb.tex, cu).level(0).r.mul(4.0);
+    const ground = select(inCoral, max(portedGround, coralGround), portedGround);
+    const y = max(ground, float(0.05));
     m.positionNode = vec3(xz.x, y.add(0.03), xz.y);
     const s = life.mul(0.18).add(0.02);
     m.scaleNode = vec2(s, s.mul(0.45));

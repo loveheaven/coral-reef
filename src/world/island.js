@@ -56,6 +56,15 @@ export function islandGroundAt(x, z, isle = ISLAND) {
   return ground(Math.hypot(dx, dz), Math.atan2(dz, dx), isle);
 }
 
+/** True on the coral island's sandy beach (outer 13.5% of the coast radius, matching the terrain shader's sand/soil mix). */
+export function islandSandAt(x, z, isle = ISLAND) {
+  const dx = x - isle.x, dz = z - isle.z;
+  const d = Math.hypot(dx, dz);
+  const edge = coastline(Math.atan2(dz, dx), isle);
+  const t = (edge - d) / edge;
+  return t > 0 && t < 0.135;
+}
+
 /** Where the two blue sun loungers stand on the reef-facing beach. */
 export function beachLoungerSpot() {
   const a = Math.atan2(-14 - ISLAND.z, -6 - ISLAND.x) + 0.16;

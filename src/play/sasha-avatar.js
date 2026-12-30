@@ -7,6 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import beachAssets from '../../model/runtime/beach-report.json';
 import { waveHeight } from '../world/waves.js';
 import { clamp } from '../core/noise.js';
+import { Footprints, printU } from './footprints.js';
 
 const EYE_HEIGHT = 1.65;     // swimmer.js
 const SWIM_FLOAT = -0.64;    // Sasha's Swimming clip height relative to the waterline
@@ -21,7 +22,7 @@ const dampAngle = (a, b, rate, dt) => {
   return a + d * (1 - Math.exp(-rate * dt));
 };
 
-export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt = waveHeight }) {
+export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt = waveHeight }) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(beachAssets.sasha.url);
   const scene = gltf.scene;
@@ -56,6 +57,61 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
   });
 
   const rig = scene.getObjectByName('rig');
+  const feet = [];
+  // GLTFLoader strips dots from node names (DEF-foot.L -> DEF-footL), so match normalised names.
+  const bone = (want) => {
+    let hit = null;
+    scene.traverse((o) => {
+      if (hit || !o.name) return;
+      if (o.name.toLowerCase().replace(/[^a-z0-9]/g, '') === want) hit = o;
+    });
+    return hit;
+  };
+  for (const [suffix, side] of [['L', -1], ['R', 1]]) {
+    const foot = bone(`deffoot${suffix.toLowerCase()}`);
+    const toe = bone(`deftoe${suffix.toLowerCase()}`);
+    if (foot && toe) feet.push({ foot, toe, side });
+  }
+  const prints = new Footprints();
+  const lastPrint = [new THREE.Vector3(1e9, 0, 0), new THREE.Vector3(1e9, 0, 0)];
+  const footA = new THREE.Vector3(), toeA = new THREE.Vector3();
+  let lastFootPhase = 0, wasMoving = false, currentTime = 0;
+
+  function stampFootprints(both = false) {
+    if (!sandAt || feet.length < 2) return;
+    holder.updateMatrixWorld(true);
+    let chosen = feet;
+    if (!both) {
+      // the planted foot is the lower one
+      let low = Infinity, planted = feet[0];
+      for (const f of feet) {
+        f.foot.getWorldPosition(footA);
+        f.toe.getWorldPosition(toeA);
+        const y = footA.y + toeA.y;
+        if (y < low) { low = y; planted = f; }
+      }
+      chosen = [planted];
+    }
+    const speedNow = Math.hypot(swimmer.velocity.x, swimmer.velocity.z);
+    const run = THREE.MathUtils.smoothstep(speedNow, 2.0, 4.8);
+    for (const f of chosen) {
+      f.foot.getWorldPosition(footA);
+      f.toe.getWorldPosition(toeA);
+      const x = (footA.x + toeA.x) / 2, z = (footA.z + toeA.z) / 2;
+      let fx = toeA.x - footA.x, fz = toeA.z - footA.z;
+      const l = Math.hypot(fx, fz);
+      if (l > 1e-4) { fx /= l; fz /= l; } else { fx = Math.sin(heading); fz = Math.cos(heading); }
+      const sample = sandAt(x, z);
+      if (!sample) continue;
+      if (sample.y < waterAt(x, z, currentTime) - 0.03) continue;
+      const last = lastPrint[f.side > 0 ? 1 : 0];
+      if (Math.hypot(x - last.x, z - last.z) < 0.12) continue;
+      last.set(x, sample.y, z);
+      const depth = (0.011 + 0.011 * run) * (sample.wet ? 0.8 : 1) * (both ? 1.25 : 1);
+      prints.stamp(x, sample.y, z, sample.n, fx, fz, f.side, depth, both ? 0.25 : run, sample.wet, sample.life, currentTime);
+    }
+  }
+
   const mixer = new THREE.AnimationMixer(scene);
   const actions = new Map();
   const durations = new Map();
@@ -98,10 +154,13 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     active = false;
     blend = 0;
     hasHeading = false;
+    wasMoving = false;
   }
 
   function update(dt, time) {
     if (!(dt > 0)) dt = 0;
+    currentTime = time;
+    printU.time.value = time;
     const state = swimmer.state;
     if (state === 'under' || swimmer.held) {
       hidden();
@@ -212,6 +271,25 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
     holder.rotation.y = heading;
     holder.visible = true;
 
+    // Sand footprints on footfalls (two per locomotion cycle), and both feet when coming to a stop.
+    if (state === 'walk') {
+      if (speed > 0.6) wasMoving = true;
+      else if (wasMoving && speed < 0.1) {
+        wasMoving = false;
+        stampFootprints(true);
+      }
+      if (speed > 0.4) {
+        const fp = locoPhase;
+        const crossed = (t) => (lastFootPhase < t && fp >= t) || (lastFootPhase > fp && (t >= lastFootPhase || t < fp));
+        if (crossed(0.02)) stampFootprints(false);
+        if (crossed(0.52)) stampFootprints(false);
+        lastFootPhase = fp;
+      } else lastFootPhase = locoPhase;
+    } else {
+      wasMoving = false;
+      lastFootPhase = locoPhase;
+    }
+
     if (!active) {
       active = true;
       blend = 0;
@@ -263,6 +341,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, waterAt
 
   return {
     holder,
+    footprints: prints.mesh,
     update,
     get clip() {
       let best = null, bw = 0;
