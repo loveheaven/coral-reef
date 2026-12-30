@@ -147,7 +147,9 @@ function islandGround(isle = ISLAND) {
     const wetness = float(1.0).sub(smoothstep(0.0, 5.2, u.max(0.0))).mul(beachMask).mul(swashOn);
     const darkSand = mix(dry, dry.mul(0.58), wetness);
     const sheetOn = sheet.mul(beachMask).mul(swashOn);
-    const film = mix(darkSand.mul(0.76), color('#7ccbc7'), float(0.42));
+    // the advancing sheet is nearly clear water: wet sand stays visible underneath, just a faint cool sheen
+    // instead of a solid teal film
+    const film = mix(darkSand.mul(0.94), color('#e6f1ee'), float(0.08));
     const flooded = mix(darkSand, film, sheetOn);
     const relic = smoothstep(0.55, 0.85, bubble).mul(lip).mul(cos(phase).negate().clamp(0, 1).mul(0.55).add(0.15)).mul(beachMask).mul(swashOn);
     const foamOn = foam.mul(beachMask).mul(swashOn);
