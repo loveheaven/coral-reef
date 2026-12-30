@@ -50,6 +50,7 @@ export function coralHeights(colonies) {
 export function createSwimmer({
   camera, element, colonies, coralTop = coralHeights(colonies),
   islandGround = () => -Infinity, islandWaterLevel = null, waterBottom = () => -Infinity,
+  noDive = () => false,
 }) {
   const groundAt = islandGround;
   const waterAt = islandWaterLevel || ((x, z, time) => waveHeight(x, z, time));
@@ -365,7 +366,7 @@ export function createSwimmer({
     // a flutter kick: thrust pulses as you swim
     stroke += dt * (effort > 0.05 ? (input.boost ? 9.5 : 6.2) : 1.2);
     const thrust = (input.boost ? 6.4 : 3.3) * (1 + 0.16 * Math.sin(stroke) * effort);
-    const diving = surface && (input.rise < -0.1 || (pitch < -0.34 && input.forward > 0.2));
+    const diving = surface && !noDive(position.x, position.z) && (input.rise < -0.1 || (pitch < -0.34 && input.forward > 0.2));
 
     if (state === 'air') {
       velocity.y -= 5.6 * dt;
@@ -422,6 +423,14 @@ export function createSwimmer({
     if (state === 'float' && position.y < wy + CLEAR) {
       position.y = wy + CLEAR;
       velocity.y = Math.max(0, velocity.y);
+    }
+    // on the island's raised river/lake the surface is a floor for the eye too: no underwater view from below
+    if (noDive(position.x, position.z) && state !== 'walk' && state !== 'dive' && state !== 'fall') {
+      if (position.y < wy + CLEAR) {
+        position.y = wy + CLEAR;
+        velocity.y = Math.max(0, velocity.y);
+      }
+      if (state === 'under' || state === 'air') setState('float');
     }
 
     // ---------- the edges of the world ----------

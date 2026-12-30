@@ -170,11 +170,28 @@ async function main() {
   };
   const lakeSurfaceAt = (lx, lz, time) =>
     LAKE.level + 0.012 * Math.sin(time * 1.1 + lx * 0.07) + 0.008 * Math.sin(time * 1.7 - lz * 0.09);
+  // river ribbon + plunge pool surface height in island-local coordinates (sample water level inside the channel)
+  const riverWaterAt = (lx, lz) => {
+    const hf = projectIsland.hf;
+    const pl = hf.meta.pool;
+    if (Math.hypot(lx - pl.p[0], lz - pl.p[1]) < pl.r + 1.0) return pl.level;
+    let best = -Infinity, bestD = Infinity;
+    for (const s of hf.river) {
+      const d = Math.hypot(lx - s.x, lz - s.z);
+      if (d < s.w / 2 + 1.2 && d < bestD) { bestD = d; best = s.water; }
+    }
+    return best;
+  };
   const islandGround = (x, z) => {
     const reef = islandGroundAt(x, z);
     const [lx, lz] = toIslandLocal(x, z);
     let ported = projectIsland.hf.height(lx, lz);
-    if (inLake(lx, lz) && ported < LAKE.level - 0.3) ported = -Infinity;
+    if (inLake(lx, lz)) {
+      if (ported < LAKE.level - 0.3) ported = -Infinity;
+    } else {
+      const rw = riverWaterAt(lx, lz);
+      if (rw > -Infinity && ported < rw - 0.3) ported = -Infinity;
+    }
     const g = Math.max(reef, ported, islandDeckAt(x, z));
     return g > -0.6 ? g : -Infinity;
   };
@@ -204,14 +221,21 @@ async function main() {
   };
   const waterHeight = (x, z, time) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return inLake(lx, lz) ? lakeSurfaceAt(lx, lz, time) : waveHeight(x, z, time);
+    if (inLake(lx, lz)) return lakeSurfaceAt(lx, lz, time);
+    const rw = riverWaterAt(lx, lz);
+    if (rw > -Infinity) return rw + 0.01;
+    return waveHeight(x, z, time);
   };
   const lakeBoat = await createLakeBoat({ scene, camera, hf: projectIsland.hf });
   const waterBottom = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return inLake(lx, lz) ? projectIsland.hf.height(lx, lz) : -Infinity;
+    return inLake(lx, lz) || riverWaterAt(lx, lz) > -Infinity ? projectIsland.hf.height(lx, lz) : -Infinity;
   };
-  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom });
+  const inlandWater = (x, z) => {
+    const [lx, lz] = toIslandLocal(x, z);
+    return inLake(lx, lz) || riverWaterAt(lx, lz) > -Infinity;
+  };
+  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
   scene.add(sashaAvatar.footprints);
