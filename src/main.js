@@ -420,6 +420,11 @@ async function main() {
   const mirrorFwd = new THREE.Vector3();
   const mirrorUp = new THREE.Vector3();
   const mirrorSize = new THREE.Vector2();
+  const mirrorPlane = new THREE.Plane();
+  const mirrorNormal = new THREE.Vector3();
+  const mirrorPoint = new THREE.Vector3();
+  const mirrorClip = new THREE.Vector4();
+  const mirrorQ = new THREE.Vector4();
   let mirrorEnabled = true;
   const renderMirrorPass = () => {
     const cam = camera;
@@ -451,6 +456,21 @@ async function main() {
     mirrorCam.matrixWorldInverse.copy(mirrorCam.matrixWorld).invert();
     mirrorVP.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
     lakeMirrorU.viewProj.value.copy(mirrorVP);
+    // oblique near plane on the lake surface (Lengyel): clip everything below the water so submerged geometry (a
+    // swimmer's legs, the lake bed) never shows up as a reflection
+    mirrorPlane.setFromNormalAndCoplanarPoint(mirrorNormal.set(0, 1, 0), mirrorPoint.set(0, LAKE.level, 0));
+    mirrorPlane.applyMatrix4(mirrorCam.matrixWorldInverse);
+    mirrorClip.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
+    const pe = mirrorCam.projectionMatrix.elements;
+    mirrorQ.x = (Math.sign(mirrorClip.x) + pe[8]) / pe[0];
+    mirrorQ.y = (Math.sign(mirrorClip.y) + pe[9]) / pe[5];
+    mirrorQ.z = -1.0;
+    mirrorQ.w = (1.0 + pe[10]) / pe[14];
+    mirrorClip.multiplyScalar(2.0 / mirrorClip.dot(mirrorQ));
+    pe[2] = mirrorClip.x;
+    pe[6] = mirrorClip.y;
+    pe[10] = mirrorClip.z + 1.0 - 0.003;
+    pe[14] = mirrorClip.w;
     // hide the water surfaces while rendering the reflection
     const hidden = [projectIsland.river.group, islandWater.mesh, surface.mesh];
     const saved = hidden.map((o) => o.visible);

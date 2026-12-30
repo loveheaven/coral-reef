@@ -9,8 +9,9 @@ import { WAKE_FIELD, wakeFoamTex } from '../island/water/River.ts';
 
 const CX = LAKE.p[0], CZ = LAKE.p[1], RX = LAKE.rx, RZ = LAKE.rz, LEVEL = LAKE.level;
 // moored at the east outlet mouth, where the river that runs down to the sea enters the lake
-const MOOR = { x: 356, z: -90 };
-const BOARD_RADIUS = 20;
+const MOOR = { x: 353, z: -107 };
+const BOARD_RADIUS = 5;
+const ALIGHT_RADIUS = 5;
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const toLocal = (wx, wz) => [ISLAND_PLACEMENT.x - wx, ISLAND_PLACEMENT.z - wz];
 const toWorld = (lx, lz) => [ISLAND_PLACEMENT.x - lx, ISLAND_PLACEMENT.z - lz];
@@ -166,7 +167,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
   const centerW = toWorld(CX, CZ);
   let yaw = Math.atan2(centerW[0] - pos.x, centerW[1] - pos.z);
   let speed = 0, throttle = 0, riding = false;
-  let orbitYaw = 0, orbitPitch = 0.27, orbitZoom = 1;
+  let orbitYaw = 0, orbitPitch = 0.25, orbitZoom = 1;
   const tmpF = new THREE.Vector3(), tmpCam = new THREE.Vector3(), tmpLook = new THREE.Vector3();
   camera.fov = camera.fov || 62;
 
@@ -213,19 +214,17 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     riding = true;
     sw.setRiding(true);
     throttle = 0; speed = 0;
-    orbitYaw = 0; orbitPitch = 0.27; orbitZoom = 1;
+    orbitYaw = 0; orbitPitch = 0.25; orbitZoom = 1;
     // keep the boat where it is; the camera eases into chase view
   };
   const alight = (sw) => {
     const p = findShore(true);
-    if (!p) return;
+    if (!p || Math.hypot(p.x - pos.x, p.z - pos.z) > ALIGHT_RADIUS) return;
     riding = false;
     sw.setRiding(false);
-    const [lakeWx, lakeWz] = toWorld(CX, CZ);
-    const look = new THREE.Vector3(lakeWx, LEVEL + 0.4, lakeWz);
-    const dir = new THREE.Vector3().subVectors(look, p);
-    dir.y = 0; dir.normalize();
-    sw.setPose([p.x, p.y, p.z], [p.x + dir.x * 8, p.y - 0.35, p.z + dir.z * 8]);
+    // face the direction the boat was heading
+    const f = forwardOf(yaw);
+    sw.setPose([p.x, p.y, p.z], [p.x + f.x * 8, p.y - 0.35, p.z + f.z * 8]);
     sw.release();
   };
   const stopRiding = (sw) => {
@@ -243,8 +242,8 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     sw.setPose([wx, wy, wz], [lookWx, wy - 0.25, lookWz]);
     sw.release();
   };
-  // F: the debugging spot on the bank where the river reaches the lake (east mouth, beside the moored boat)
-  const JUNCTION = { x: 372, z: -100 };
+  // F: the bank right beside the moored boat (within boarding range)
+  const JUNCTION = { x: 354.5, z: -110 };
   const teleportToIsland = (sw) => teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(CX, CZ));
   const teleportToSpawn = (sw) => {
     const [lx, lz] = SPAWN.player;
@@ -337,7 +336,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       const [lx, lz] = toLocal(nx, nz);
       const r = lakeR(lx, lz);
       const ground = hf.height(lx, lz);
-      const clamped = r > 0.92 || ground > LEVEL - 0.35;
+      const clamped = r > 0.975 || ground > LEVEL - 0.28;
       if (!clamped) { pos.x = nx; pos.z = nz; }
       else {
         // slide along the shore: keep tangential motion only
@@ -349,7 +348,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
         const tang = dx * nxN + dz * nzN;
         const tx = pos.x + nxN * tang, tz = pos.z + nzN * tang;
         const [tlx, tlz] = toLocal(tx, tz);
-        if (lakeR(tlx, tlz) <= 0.93 && hf.height(tlx, tlz) <= LEVEL - 0.35) { pos.x = tx; pos.z = tz; }
+        if (lakeR(tlx, tlz) <= 0.985 && hf.height(tlx, tlz) <= LEVEL - 0.28) { pos.x = tx; pos.z = tz; }
         speed *= 0.55;
       }
       // gentle bob
@@ -360,25 +359,27 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       // sierra-water launch chase rig: boom ~6.2-7 m (widescreen), tilt 0.27 rad, eye ~0.41 + sin(tilt)*boom above the
       // water, aim 0.62 + 0.49*cos(tilt)*zoom above it, fov 72 in landscape (76 in portrait)
       const landscape = THREE.MathUtils.smoothstep(camera.aspect, 0.85, 1.27);
-      const boom = (7.07 + 0.082 * Math.abs(speed)) * (1 - 0.12 * landscape) + (camera.aspect < 0.7 ? 0.6 : 0);
+      // tight sierra-style chase rig: boom ~5.6-6.3 m in landscape, low eye (~1.8 m over the water), aimed at the boat
+      const boom = (6.35 + 0.07 * Math.abs(speed)) * (1 - 0.12 * landscape) + (camera.aspect < 0.7 ? 0.55 : 0);
       const camDist = Math.max(4.35, boom) * orbitZoom;
       const camAng = yaw + Math.PI + orbitYaw;
       const ce = Math.cos(orbitPitch), se = Math.sin(orbitPitch);
       tmpCam.set(
         pos.x + Math.sin(camAng) * camDist * ce,
-        Math.max(LEVEL + 0.45, LEVEL + 0.41 + se * camDist + bob * 0.5),
+        Math.max(LEVEL + 0.45, LEVEL + 0.36 + se * camDist + bob * 0.5),
         pos.z + Math.cos(camAng) * camDist * ce,
       );
       camera.position.x = damp(camera.position.x, tmpCam.x, 14, dt);
       camera.position.y = damp(camera.position.y, tmpCam.y, 14, dt);
       camera.position.z = damp(camera.position.z, tmpCam.z, 14, dt);
-      const aimY = LEVEL + 0.62 + 0.491 * ce * orbitZoom;
-      tmpLook.set(pos.x + f2.x * 0.7, aimY + bob * 0.2, pos.z + f2.z * 0.7);
+      const aimY = LEVEL + 0.55 + 0.45 * ce * orbitZoom;
+      tmpLook.set(pos.x + f2.x * 0.2, aimY + bob * 0.2, pos.z + f2.z * 0.2);
       camera.lookAt(tmpLook);
       const fov = 76 - 4 * landscape;
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
       hint.textContent = 'B 下船（靠近岸边）';
-      hint.style.display = findShore() ? 'block' : 'none';
+      const sh = findShore();
+      hint.style.display = sh && Math.hypot(sh.x - pos.x, sh.z - pos.z) <= ALIGHT_RADIUS ? 'block' : 'none';
       updateWake(dt);
     } else {
       const bob = Math.sin(time * 1.15 + pos.x * 0.05) * 0.025;
