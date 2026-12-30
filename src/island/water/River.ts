@@ -27,6 +27,8 @@ import { heightLookup } from '../world/Terrain';
 import { HALF_WORLD, WORLD_SIZE, LAKE } from '../world/layout';
 import { ISLAND_PLACEMENT, islandCamera, islandPoint, islandXZ } from '../world/placement';
 
+/** the whole freshwater system (river, pool, falls, lake) is hidden beyond this camera distance */
+const RIVER_FAR = 300;
 export const riverU = { time: uniform(0) };
 /** splash / mist / churn fade: 1 near the falls, fading out 50-65 m away so far views skip them */
 export const riverFxU = { fade: uniform(1) };
@@ -85,6 +87,16 @@ export class River {
   private waterMats: { m: THREE.MeshStandardNodeMaterial; env: number }[] = [];
   /** the costly far-detail effects (splash, mist, churn) hidden past 65 m */
   private fx: THREE.Object3D[] = [];
+
+  private viewFar = false;
+
+  /** far-view LOD: hide the whole river/pool/falls/lake group past RIVER_FAR */
+  setViewDistance(distance: number) {
+    const far = distance > RIVER_FAR;
+    if (far === this.viewFar) return;
+    this.viewFar = far;
+    this.group.visible = !far;
+  }
 
   /** full under 50 m, fading out to nothing at 65 m */
   setFxDistance(distance: number) {

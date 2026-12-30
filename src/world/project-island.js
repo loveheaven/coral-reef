@@ -18,7 +18,7 @@ import { Terrain } from '../island/world/Terrain.ts';
 import { Village } from '../island/world/Village.ts';
 import { Lighthouse } from '../island/world/Lighthouse.ts';
 import { Birds } from '../island/world/Birds.ts';
-import { HALF_WORLD, WORLD_SIZE, COAST } from '../island/world/layout.ts';
+import { HALF_WORLD, WORLD_SIZE, COAST, LAKE } from '../island/world/layout.ts';
 import { ISLAND_PLACEMENT, createLocalCamera, updateLocalCamera } from '../island/world/placement.ts';
 import { wetness } from '../island/world/weatherUniforms.ts';
 import { Vegetation, vegU } from '../island/veg/Vegetation.ts';
@@ -230,6 +230,14 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   let lastCoastDist = 0;
   let onIslandLand = false;
   let lastShadowProj = '';
+  const applyRiverLod = () => {
+    const fx = localCam.position.x, fz = localCam.position.z;
+    river.setFxDistance(localCam.position.distanceTo(river.fallsCenter));
+    const u = (fx - LAKE.p[0]) / LAKE.rx, v = (fz - LAKE.p[1]) / LAKE.rz;
+    const lakeD = Math.max(0, (Math.hypot(u, v) - 1) * Math.min(LAKE.rx, LAKE.rz));
+    const fallsD = Math.hypot(fx - river.fallsCenter.x, fz - river.fallsCenter.z);
+    river.setViewDistance(Math.min(lakeD, fallsD));
+  };
   const applyLod = () => {
     const lx = localCam.position.x, lz = localCam.position.z;
     // On the island itself always keep full detail: there the distance to the coast grows as you walk inland, and
@@ -275,7 +283,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   terrain.update(localCam, ISLAND_Q.shadowFar);
   updateLocalCamera(localCam, camera);
   applyLod();
-  river.setFxDistance(localCam.position.distanceTo(river.fallsCenter));
+  applyRiverLod();
   sky.update(0, scene, true);
   scene.environment = null;
   const initialExposure = tod.exposure;
@@ -461,7 +469,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
 
     updateLocalCamera(localCam, cam);
     applyLod();
-    river.setFxDistance(localCam.position.distanceTo(river.fallsCenter));
+    applyRiverLod();
     terrain.update(localCam, ISLAND_Q.shadowFar);
     veg.update(localCam, 60);
     kit.update(localCam);

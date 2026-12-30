@@ -132,6 +132,13 @@ const toggles = {
     'R.islandWater.mesh.visible = R._iwVis ?? true',
   ],
   'sky background': ['R._bgNode = R.scene.backgroundNode; R.scene.backgroundNode = null', 'R.scene.backgroundNode = R._bgNode'],
+  ...Object.fromEntries(['water_river', 'pool', 'falls', 'falls_veil', 'falls_mist', 'falls_splash', 'falls_boil', 'lake'].map((name) => [
+    `river ${name}`,
+    [
+      `R._piObj = R._piObj ?? {}; R._piObj['${name}'] = R.projectIsland.group.getObjectByName('${name}'); R._piVis = R._piVis ?? {}; if (R._piObj['${name}']) { R._piVis['${name}'] = R._piObj['${name}'].visible; R._piObj['${name}'].visible = false; }`,
+      `if (R._piObj?.['${name}']) R._piObj['${name}'].visible = R._piVis?.['${name}'] ?? true`,
+    ],
+  ])),
   ...Object.fromEntries(['terrain', 'vegetation', 'canopy', 'village', 'lighthouse', 'river', 'rockkit', 'birds', 'spray'].map((name) => [
     `pi ${name}`,
     [
