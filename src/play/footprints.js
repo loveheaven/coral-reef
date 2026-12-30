@@ -27,11 +27,17 @@ export const printU = { time: uniform(0) };
 
 /** signed distance (m) to a sneaker sole in the decal plane (x across, y toward the toe); `out` bulges the forefoot */
 const sole = Fn(([q, out]) => {
-  const d1 = length(q.sub(vec2(float(0.006).mul(out), 0.058))).sub(0.054);
-  const d2 = length(q.sub(vec2(0.0, -0.088))).sub(0.042);
-  const k = 0.035;
-  const h = saturate(float(0.5).add(d2.sub(d1).mul(0.5 / k)));
-  return mix(d2, d1, h).sub(h.mul(float(1).sub(h)).mul(k));
+  // foot-shaped sole: wide rounded forefoot, narrow arched waist, smaller rounded heel
+  const shift = float(0.004).mul(out);
+  const fore = length(q.sub(vec2(shift, 0.060)).div(vec2(0.056, 0.092))).sub(1.0).mul(0.056);
+  const heel = length(q.sub(vec2(0.0, -0.112)).div(vec2(0.038, 0.060))).sub(1.0).mul(0.038);
+  const arch = length(q.sub(vec2(0.0, -0.035)).div(vec2(0.031, 0.105))).sub(1.0).mul(0.031);
+  const k = 0.014;
+  const smin = (a, b) => {
+    const h = saturate(float(0.5).add(b.sub(a).mul(0.5 / k)));
+    return mix(b, a, h).sub(h.mul(float(1).sub(h)).mul(k));
+  };
+  return smin(smin(fore, arch), heel);
 });
 
 /** height (m) of the print's surface at q: the hollow (negative) and its rim */

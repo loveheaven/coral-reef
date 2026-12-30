@@ -253,7 +253,8 @@ export class Weather {
     const lit = lumRef.mul(0.3).mul(float(1).add(rainU.flash.mul(3)));
     m.colorNode = vec4(vec3(0.92, 0.95, 1.0).mul(lit), a);
     const across = abs(uv().x.sub(0.5)), along = uv().y;
-    m.opacityNode = a.mul(smoothstep(0.5, 0.1, across)).mul(smoothstep(0.0, 0.25, along)).mul(smoothstep(1.0, 0.7, along));
+    // colorNode.a already carries the rain alpha; opacityNode must only shape the streak, not multiply alpha twice
+    m.opacityNode = smoothstep(0.5, 0.1, across).mul(smoothstep(0.0, 0.25, along)).mul(smoothstep(1.0, 0.7, along));
     const sprite = new THREE.Sprite(m);
     (sprite as unknown as { count: number }).count = count;
     sprite.frustumCulled = false;
