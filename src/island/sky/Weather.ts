@@ -243,7 +243,7 @@ export class Weather {
     const dist = length(p.sub(cameraPosition));
     m.rotationNode = atan(vv.x.negate(), vv.y);
     // long, thin streaks rather than short flecks (which read as snow)
-    m.scaleNode = vec2(max(float(0.0045), dist.mul(0.0013)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 34)).max(0.06));
+    m.scaleNode = vec2(max(float(0.0045), dist.mul(0.0013)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 52)).max(0.035));
     const fade = smoothstep(0.7, 2.5, dist).mul(smoothstep(30, 16, dist));
     const keep = smoothstep(seed.z.sub(0.02), seed.z, rainU.intensity);
     const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.50).mul(smoothstep(0.0, 0.15, rainU.intensity));
