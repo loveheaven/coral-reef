@@ -420,8 +420,10 @@ async function main() {
   const mirrorFwd = new THREE.Vector3();
   const mirrorUp = new THREE.Vector3();
   const mirrorSize = new THREE.Vector2();
+  let mirrorEnabled = true;
   const renderMirrorPass = () => {
     const cam = camera;
+    if (!mirrorEnabled) { lakeMirrorU.on.value = 0; return; }
     const [lcx, lcz] = toIslandLocal(cam.position.x, cam.position.z);
     const u = (lcx - LAKE.p[0]) / LAKE.rx, v = (lcz - LAKE.p[1]) / LAKE.rz;
     const lakeD = Math.max(0, (Math.hypot(u, v) - 1) * Math.min(LAKE.rx, LAKE.rz));
@@ -585,6 +587,7 @@ async function main() {
     projectIsland, islandWater, timeState, weatherState, overviewState, islandGround, sandAt, lakeBoat, LAKE,
     freeze() { world.frozen = true; },
     renderMirrorPass,
+    setLakeMirror(on) { mirrorEnabled = !!on; },
     advance(dt) { tick(dt); },
     setView(position, target) {
       swimmer.setPose(position, target);

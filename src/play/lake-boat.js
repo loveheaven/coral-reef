@@ -166,7 +166,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
   const centerW = toWorld(CX, CZ);
   let yaw = Math.atan2(centerW[0] - pos.x, centerW[1] - pos.z);
   let speed = 0, throttle = 0, riding = false;
-  let orbitYaw = 0, orbitPitch = 0.34, orbitZoom = 1;
+  let orbitYaw = 0, orbitPitch = 0.27, orbitZoom = 1;
   const tmpF = new THREE.Vector3(), tmpCam = new THREE.Vector3(), tmpLook = new THREE.Vector3();
   camera.fov = camera.fov || 62;
 
@@ -213,7 +213,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     riding = true;
     sw.setRiding(true);
     throttle = 0; speed = 0;
-    orbitYaw = 0; orbitPitch = 0.34; orbitZoom = 1;
+    orbitYaw = 0; orbitPitch = 0.27; orbitZoom = 1;
     // keep the boat where it is; the camera eases into chase view
   };
   const alight = (sw) => {
@@ -357,20 +357,25 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       group.position.set(pos.x, LEVEL + bob, pos.z);
       group.rotation.set(Math.sin(time * 0.9) * 0.012 + speed * 0.012, yaw, Math.sin(time * 1.2 + 0.7) * 0.018);
       const f2 = forwardOf(yaw);
-      const camDist = (9.2 + speed * 0.4) * orbitZoom;
+      // sierra-water launch chase rig: boom ~6.2-7 m (widescreen), tilt 0.27 rad, eye ~0.41 + sin(tilt)*boom above the
+      // water, aim 0.62 + 0.49*cos(tilt)*zoom above it, fov 72 in landscape (76 in portrait)
+      const landscape = THREE.MathUtils.smoothstep(camera.aspect, 0.85, 1.27);
+      const boom = (7.07 + 0.082 * Math.abs(speed)) * (1 - 0.12 * landscape) + (camera.aspect < 0.7 ? 0.6 : 0);
+      const camDist = Math.max(4.35, boom) * orbitZoom;
       const camAng = yaw + Math.PI + orbitYaw;
       const ce = Math.cos(orbitPitch), se = Math.sin(orbitPitch);
       tmpCam.set(
         pos.x + Math.sin(camAng) * camDist * ce,
-        Math.max(LEVEL + 0.45, LEVEL + 0.9 + se * camDist + bob),
+        Math.max(LEVEL + 0.45, LEVEL + 0.41 + se * camDist + bob * 0.5),
         pos.z + Math.cos(camAng) * camDist * ce,
       );
-      camera.position.x = damp(camera.position.x, tmpCam.x, 9, dt);
-      camera.position.y = damp(camera.position.y, tmpCam.y, 9, dt);
-      camera.position.z = damp(camera.position.z, tmpCam.z, 9, dt);
-      tmpLook.set(pos.x + f2.x * 1.5, LEVEL + 1.0, pos.z + f2.z * 1.5);
+      camera.position.x = damp(camera.position.x, tmpCam.x, 14, dt);
+      camera.position.y = damp(camera.position.y, tmpCam.y, 14, dt);
+      camera.position.z = damp(camera.position.z, tmpCam.z, 14, dt);
+      const aimY = LEVEL + 0.62 + 0.491 * ce * orbitZoom;
+      tmpLook.set(pos.x + f2.x * 0.7, aimY + bob * 0.2, pos.z + f2.z * 0.7);
       camera.lookAt(tmpLook);
-      const fov = 58 + Math.min(8, Math.abs(speed) * 1.4);
+      const fov = 76 - 4 * landscape;
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
       hint.textContent = 'B 下船（靠近岸边）';
       hint.style.display = findShore() ? 'block' : 'none';

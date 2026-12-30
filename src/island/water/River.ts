@@ -423,7 +423,7 @@ export class River {
       if (s1.s > meta.falls.s - 0.5 && s0.s < meta.falls.s + 1.5) continue;
       const dp = Math.hypot(s0.x - meta.pool.p[0], s0.z - meta.pool.p[1]);
       if (dp < meta.pool.r - 1) continue;
-      if (inLake(s0.x, s0.z) && inLake(s1.x, s1.z)) continue;
+      if (inLake(s0.x, s0.z) || inLake(s1.x, s1.z)) continue;
       const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
       idx.push(a, c, b, b, c, d);
     }
