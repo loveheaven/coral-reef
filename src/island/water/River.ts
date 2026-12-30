@@ -551,7 +551,7 @@ export class River {
     const wGrain = texture(laceTex, q.div(1.5).add(vec2(t.mul(0.04), t.mul(-0.03)))).a;
     const wGrain2 = texture(laceTex, q.div(0.62).add(vec2(t.mul(-0.06), t.mul(0.05)))).r;
     const wBreak = smoothstep(0.22, 0.78, wGrain.mul(0.62).add(wGrain2.mul(0.38)));
-    const wDensity = smoothstep(0.05, 0.62, wFoam).mul(wBreak.mul(0.82).add(0.18)).mul(0.88);
+    const wDensity = smoothstep(0.05, 0.62, wFoam.add(wAir.mul(0.22))).mul(wBreak.mul(0.82).add(0.18)).mul(0.88);
     const wAirMix = clamp(wAir.mul(0.9), 0, 0.6);
     const foamAll = max(foam, wDensity);
     const water: N = mix(jade.mul(float(1).sub(T)), vec3(0.22, 0.33, 0.34), wAirMix.mul(0.55));
