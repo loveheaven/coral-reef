@@ -208,7 +208,7 @@ async function main() {
   };
   const lakeBoat = createLakeBoat({ scene, camera, hf: projectIsland.hf });
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight });
-  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, boat: lakeBoat });
+  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
   scene.add(sashaAvatar.footprints);
   senses.listen(swimmer);
