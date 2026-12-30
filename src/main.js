@@ -206,7 +206,7 @@ async function main() {
     const [lx, lz] = toIslandLocal(x, z);
     return inLake(lx, lz) ? lakeSurfaceAt(lx, lz, time) : waveHeight(x, z, time);
   };
-  const lakeBoat = createLakeBoat({ scene, camera, hf: projectIsland.hf });
+  const lakeBoat = await createLakeBoat({ scene, camera, hf: projectIsland.hf });
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, boat: lakeBoat });
   scene.add(sashaAvatar.holder);

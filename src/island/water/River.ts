@@ -15,6 +15,7 @@ import {
 import type { Heightfield } from '../world/Heightfield';
 import { sceneViewDepth } from '../core/depth';
 import { wetness } from '../world/weatherUniforms';
+import { skyColor } from '../../world/sky.js';
 import { cloudShadow } from '../sky/Sky';
 import { atmo, particleSky } from '../sky/Atmosphere';
 import { laceTex } from './surf';
@@ -369,7 +370,7 @@ export class River {
     }
     const inLake = (x: number, z: number) => {
       const u = (x - LAKE.p[0]) / LAKE.rx, v = (z - LAKE.p[1]) / LAKE.rz;
-      return u * u + v * v < 1.02;
+      return u * u + v * v < 0.95 * 0.95;
     };
     const n = r.length;
     for (let i = 0; i < n - 1; i++) {
@@ -378,7 +379,7 @@ export class River {
       if (s1.s > meta.falls.s - 0.5 && s0.s < meta.falls.s + 1.5) continue;
       const dp = Math.hypot(s0.x - meta.pool.p[0], s0.z - meta.pool.p[1]);
       if (dp < meta.pool.r - 1) continue;
-      if (inLake(s0.x, s0.z) || inLake(s1.x, s1.z)) continue;
+      if (inLake(s0.x, s0.z) && inLake(s1.x, s1.z)) continue;
       const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
       idx.push(a, c, b, b, c, d);
     }
@@ -451,28 +452,31 @@ export class River {
     const lakeMask = Fn(() => {
       Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.03));
       Discard(ground.greaterThan(LAKE.level + 0.03));
-      return smoothstep(0.0, 0.28, depth);
+      return smoothstep(0.0, 0.14, depth);
     })();
-    const calm = float(0.45).add(wetness.wind.mul(0.9));
+    const calm = float(0.5).add(wetness.wind.mul(0.95));
     let slope: N = vec2(0);
-    for (const [kx, kz, w, a] of [[0.43, 0.17, 1.1, 0.014], [-0.29, 0.61, 1.5, 0.011], [0.91, -0.53, 2.1, 0.007], [1.37, 0.74, 2.7, 0.0045]]) {
+    for (const [kx, kz, w, a] of [[0.43, 0.17, 1.1, 0.021], [-0.29, 0.61, 1.5, 0.016], [0.91, -0.53, 2.1, 0.010], [1.37, 0.74, 2.7, 0.0065], [2.1, -1.3, 3.6, 0.0035]]) {
       slope = slope.add(vec2(kx, kz).mul(cos(q.x.mul(kx).add(q.y.mul(kz)).add(t.mul(w))).mul(a)));
     }
     const r1 = texture(laceTex, q.div(14).add(vec2(t.mul(0.011), t.mul(-0.007))));
-    slope = slope.add(vec2(r1.g.sub(0.5), r1.b.sub(0.5)).mul(0.13)).mul(calm);
+    slope = slope.add(vec2(r1.g.sub(0.5), r1.b.sub(0.5)).mul(0.17)).mul(calm);
     const r2 = texture(laceTex, q.div(4.2).add(vec2(t.mul(-0.021), t.mul(0.013))).add(0.37));
-    slope = slope.add(vec2(r2.g.sub(0.5), r2.b.sub(0.5)).mul(0.055)).mul(calm);
-    slope = slope.add(rainRings(q, t).mul(wetness.intensity.mul(0.35)));
+    slope = slope.add(vec2(r2.g.sub(0.5), r2.b.sub(0.5)).mul(0.075)).mul(calm);
+    const r3 = texture(laceTex, q.div(1.35).add(vec2(t.mul(0.055), t.mul(-0.037))).add(0.61));
+    slope = slope.add(vec2(r3.g.sub(0.5), r3.b.sub(0.5)).mul(0.028)).mul(calm);
+    slope = slope.add(rainRings(q, t).mul(wetness.intensity.mul(0.4)));
     const N0 = normalize(vec3(slope.x, 1, slope.y));
     const V = normalize(camL.sub(p));
     const NdotV = clamp(dot(N0, V), 0, 1);
     const F = float(0.02).add(float(0.98).mul(pow(float(1).sub(NdotV), 5)));
     const { thick, behind } = this.refraction(N0);
     const cloud = cloudShadow(wp);
-    const T = exp(vec3(0.72, 0.30, 0.22).negate().mul(min(thick, 18)));
-    const bed = behind.mul(T).mul(vec3(0.92, 0.99, 0.97)).mul(mix(float(0.82), float(1), cloud));
-    const jade = vec3(0.004, 0.026, 0.030).mul(mix(float(0.7), float(1), cloud));
-    // mirror: the reflected ray meets the lake's elliptical shore ring; read the opaque scene at that screen point
+    const T = exp(vec3(0.55, 0.215, 0.155).negate().mul(min(thick, 16)));
+    const bed = behind.mul(T).mul(vec3(0.93, 1.0, 0.98)).mul(mix(float(0.82), float(1), cloud));
+    const depthK = smoothstep(0.2, 4.2, depth);
+    const jade = mix(vec3(0.018, 0.085, 0.092), vec3(0.003, 0.024, 0.034), depthK).mul(mix(float(0.78), float(1), cloud));
+    // reflection: reflected ray meets the lake shoreline ellipse -> screen sample; fall back to the sky
     const R = reflect(V.negate(), N0);
     const ox = p.x.sub(LAKE.p[0]), oz = p.z.sub(LAKE.p[1]);
     const rxU = float(LAKE.rx), rzU = float(LAKE.rz);
@@ -490,18 +494,25 @@ export class River {
     const dH = vH.z.negate();
     const clear = smoothstep(dH.sub(5), dH.sub(2), sceneViewDepth(uvH));
     const wMirror = select(R.y.greaterThan(0.005).and(dH.greaterThan(0.5)), onScreen.mul(clear), float(0));
-    const lightE = atmo.lightE.mul(1 / Math.PI);
-    const surround = vec3(0.075, 0.105, 0.10).mul(lightE).mul(mix(float(0.75), float(1), cloud));
-    const mirror: N = mix(surround, viewportSharedTexture(uvH).rgb.mul(0.92), wMirror.mul(poolDbg.mirror));
+    const skyRefl = skyColor(normalize(vec3(R.x.negate(), max(R.y, 0.03), R.z.negate()))).mul(0.92);
+    const mirror: N = mix(skyRefl, viewportSharedTexture(uvH).rgb.mul(0.94), wMirror.mul(poolDbg.mirror));
+    // shoreline lace foam
+    const fA = texture(laceTex, q.div(2.3).add(vec2(t.mul(0.045), t.mul(0.03))));
+    const fB = texture(laceTex, q.div(0.95).add(vec2(t.mul(-0.08), t.mul(0.06))));
+    const band = smoothstep(0.85, 0.06, depth).mul(smoothstep(0.0, 0.1, depth));
+    const foam = band.mul(smoothstep(0.35, 0.72, fA.a.add(fB.b.mul(0.4)).div(1.4))).mul(0.82);
     const water: N = jade.mul(float(1).sub(T));
-    m.colorNode = vec4(water, 1);
-    m.roughnessNode = float(0.07);
+    const surface = mix(water, vec3(0.84, 0.88, 0.88), foam);
+    const notFoam = float(1).sub(foam);
+    m.colorNode = vec4(surface, 1);
+    m.roughnessNode = mix(float(0.065), float(0.55), foam);
     m.metalnessNode = float(0);
     m.normalNode = transformNormalToView(N0);
     const skyE = varying(whiteSky()).mul(0.95);
-    m.emissiveNode = bed.mul(float(1).sub(F))
-      .add(mirror.mul(F))
-      .add(water.mul(skyE));
+    m.emissiveNode = bed.mul(float(1).sub(F)).mul(notFoam)
+      .add(mirror.mul(F).mul(notFoam))
+      .add(water.mul(skyE).mul(notFoam))
+      .add(vec3(0.84, 0.88, 0.88).mul(foam).mul(skyE));
     m.opacityNode = lakeMask;
     return m;
   }

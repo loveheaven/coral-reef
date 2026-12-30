@@ -1,49 +1,39 @@
 // A small rowboat moored on the island lake (see LAKE in island/world/layout.ts).
 // Board with F near the boat, steer with W/S + A/D (Shift faster), alight near the shore with F.
 import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { uv, texture, vec2, float, smoothstep, vec4, vec3 } from 'three/tsl';
 import { LAKE, SPAWN } from '../island/world/layout.ts';
 import { ISLAND_PLACEMENT } from '../island/world/placement.ts';
 import { laceTex } from '../island/water/surf.ts';
 
 const CX = LAKE.p[0], CZ = LAKE.p[1], RX = LAKE.rx, RZ = LAKE.rz, LEVEL = LAKE.level;
-const MOOR = { x: 298, z: -26 };
-const BOARD_RADIUS = 18;
+// moored at the river/lake junction (west mouth of the lake)
+const MOOR = { x: 217, z: -51 };
+const BOARD_RADIUS = 20;
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const toLocal = (wx, wz) => [ISLAND_PLACEMENT.x - wx, ISLAND_PLACEMENT.z - wz];
 const toWorld = (lx, lz) => [ISLAND_PLACEMENT.x - lx, ISLAND_PLACEMENT.z - lz];
 const lakeR = (lx, lz) => Math.hypot((lx - CX) / RX, (lz - CZ) / RZ);
 
-export function createLakeBoat({ scene, camera, hf }) {
+export async function createLakeBoat({ scene, camera, hf }) {
   const group = new THREE.Group();
   group.name = 'lake-boat';
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0xb28a5a, roughness: 0.62, metalness: 0 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x5a432d, roughness: 0.7, metalness: 0 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x2f2a25, roughness: 0.8, metalness: 0 });
-  // hull: a little flat-bottomed dinghy, bow along +z
-  const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.56, 2.25, 8, 18), hullMat);
-  hull.rotation.x = Math.PI / 2;
-  hull.scale.set(1, 0.62, 1);
-  hull.position.y = 0.08;
-  hull.castShadow = true; hull.receiveShadow = true;
-  group.add(hull);
-  const gunwale = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.055, 6, 24), trimMat);
-  gunwale.rotation.x = Math.PI / 2;
-  gunwale.scale.set(1, 1, 2.95);
-  gunwale.position.y = 0.35;
-  group.add(gunwale);
-  const inner = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.12, 2.35), darkMat);
-  inner.position.y = 0.30;
-  group.add(inner);
-  for (const z of [-0.45, 0.55]) {
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.08, 0.28), trimMat);
-    seat.position.set(0, 0.38, z);
-    seat.castShadow = true;
-    group.add(seat);
-  }
-  const motor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.28), darkMat);
-  motor.position.set(0, 0.42, -1.55);
-  group.add(motor);
+  // the 4.1 m cedar runabout from sierra-water (exported to GLB from its procedural launch model, skipper removed)
+  const gltf = await new GLTFLoader().loadAsync('/island/assets/boat/runabout.glb');
+  const boatModel = gltf.scene;
+  const woodMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.04 });
+  const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.4, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false });
+  const metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.78 });
+  boatModel.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    if (/windscreen/i.test(o.name)) o.material = glassMat;
+    else if (/propeller|rudder|helm/i.test(o.name)) o.material = metalMat;
+    else o.material = woodMat;
+  });
+  group.add(boatModel);
   scene.add(group);
 
   // ---- foam wake: a ribbon left behind the stern, widening and fading over ~4.6 s
@@ -83,7 +73,7 @@ export function createLakeBoat({ scene, camera, hf }) {
     while (wakePts.length && wakePts[wakePts.length - 1].age > WAKE_AGE) wakePts.pop();
     if (riding && Math.abs(speed) > 0.45) {
       const f = forwardOf(yaw);
-      const sx = pos.x - f.x * 1.55, sz = pos.z - f.z * 1.55;
+      const sx = pos.x - f.x * 1.95, sz = pos.z - f.z * 1.95;
       const last = wakePts[0];
       if (!last || Math.hypot(sx - last.x, sz - last.z) > 0.45) wakePts.unshift({ x: sx, z: sz, age: 0 });
     }
@@ -228,11 +218,11 @@ export function createLakeBoat({ scene, camera, hf }) {
       group.position.set(pos.x, LEVEL + bob, pos.z);
       group.rotation.set(Math.sin(time * 0.9) * 0.012 + speed * 0.012, yaw, Math.sin(time * 1.2 + 0.7) * 0.018);
       const f2 = forwardOf(yaw);
-      tmpCam.set(pos.x - f2.x * (7.8 + speed * 0.35), LEVEL + 3.5 + bob, pos.z - f2.z * (7.8 + speed * 0.35));
+      tmpCam.set(pos.x - f2.x * (9.2 + speed * 0.4), LEVEL + 3.8 + bob, pos.z - f2.z * (9.2 + speed * 0.4));
       camera.position.x = damp(camera.position.x, tmpCam.x, 5.5, dt);
       camera.position.y = damp(camera.position.y, tmpCam.y, 5.5, dt);
       camera.position.z = damp(camera.position.z, tmpCam.z, 5.5, dt);
-      tmpLook.set(pos.x + f2.x * 4.0, LEVEL + 0.9, pos.z + f2.z * 4.0);
+      tmpLook.set(pos.x + f2.x * 4.6, LEVEL + 1.0, pos.z + f2.z * 4.6);
       camera.lookAt(tmpLook);
       const fov = 58 + Math.min(8, Math.abs(speed) * 1.4);
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
@@ -253,7 +243,7 @@ export function createLakeBoat({ scene, camera, hf }) {
     }
   }
   return {
-    group, update, seat: { x: 0, y: 0.42, z: -0.45 },
+    group, update, seat: { x: -0.274, y: 0.267, z: -0.36 },
     get riding() { return riding; }, position: pos, get yaw() { return yaw; }, get speed() { return speed; }, moor: MOOR,
   };
 }

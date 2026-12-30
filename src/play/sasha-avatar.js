@@ -16,7 +16,7 @@ const BASE_DISTANCE = 3.8;
 const SHOULDER = 0.35;
 const LOOK_HEIGHT = 1.3;     // follow target above her feet on land
 const CAMERA_FLOOR = 0.28;   // keep the camera above the water / ground
-const SIT_HIP = 0.38;        // hip height in Sasha's Sitting Idle clip (model units, before holder scale)
+const SIT_HIP = 0.307;       // hip height in Sasha's Sitting Idle clip (model units, before holder scale)
 
 const dampAngle = (a, b, rate, dt) => {
   const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
@@ -192,8 +192,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
     g.updateMatrixWorld();
     const seat = boat.seat;
     // hip joint height of the sitting clip relative to the holder origin (model units * holder scale)
-    const hipWorldY = seat.y + 0.16;
-    seatVec.set(seat.x, hipWorldY - SIT_HIP * scale, seat.z);
+    seatVec.set(seat.x, seat.y - SIT_HIP * scale, seat.z);
     g.localToWorld(seatVec);
     holder.position.copy(seatVec);
     holder.quaternion.copy(g.quaternion);
