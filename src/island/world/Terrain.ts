@@ -30,6 +30,8 @@ export class Terrain {
   private geometry: THREE.InstancedBufferGeometry;
   private nodeAttr: THREE.InstancedBufferAttribute;
   private ranges: number[] = [];
+  private baseRanges: number[] = [];
+  private lodScaleNow = 1;
   private minMax: Float32Array[] = [];
   private morphU: N;
   readonly heightAt: N;
@@ -54,6 +56,7 @@ export class Terrain {
     // LOD ranges: level 0 covers the nearest ~45 m, each level doubles
     const base = 48 * Q.lodScale;
     for (let i = 0; i < LEVELS; i++) this.ranges.push(base * Math.pow(2, i));
+    this.baseRanges = [...this.ranges];
     const morph: THREE.Vector2[] = [];
     for (let i = 0; i < LEVELS; i++) {
       const end = this.ranges[i];
@@ -134,6 +137,19 @@ export class Terrain {
         mm[(j * res + i) * 2 + 1] = hi;
       }
       this.minMax.push(mm);
+    }
+  }
+
+  /** runtime multiplier on the LOD split distances (1 = the preset's own scale; see project-island.js far LOD) */
+  setLodScale(scale: number) {
+    if (Math.abs(scale - this.lodScaleNow) < 1e-3) return;
+    this.lodScaleNow = scale;
+    const arr = (this.morphU as unknown as { array: THREE.Vector2[] }).array;
+    for (let i = 0; i < LEVELS; i++) {
+      const end = this.baseRanges[i] * scale;
+      this.ranges[i] = end;
+      const prev = i > 0 ? this.ranges[i - 1] : 0;
+      arr[i]?.set(prev + (end - prev) * 0.6, end * 0.98);
     }
   }
 

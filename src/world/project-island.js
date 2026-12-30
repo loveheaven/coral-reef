@@ -18,7 +18,7 @@ import { Terrain } from '../island/world/Terrain.ts';
 import { Village } from '../island/world/Village.ts';
 import { Lighthouse } from '../island/world/Lighthouse.ts';
 import { Birds } from '../island/world/Birds.ts';
-import { HALF_WORLD, WORLD_SIZE } from '../island/world/layout.ts';
+import { HALF_WORLD, WORLD_SIZE, COAST } from '../island/world/layout.ts';
 import { ISLAND_PLACEMENT, createLocalCamera, updateLocalCamera } from '../island/world/placement.ts';
 import { wetness } from '../island/world/weatherUniforms.ts';
 import { Vegetation, vegU } from '../island/veg/Vegetation.ts';
@@ -188,6 +188,39 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   collectMaterials();
 
   const localCam = createLocalCamera();
+  // ---- far LOD: the island's own lodScale is baked at build time, so the distance tier scales its LOD distances at
+  // runtime. The distance is to the nearest coastline (the island's centre is ~1150 m from the reef, so distance to
+  // the centre would pin every view to the lowest tier, even standing on the island).
+  const baseLod = ISLAND_Q.lodScale;
+  const coastPts = COAST.map((c) => c.p);
+  const coastDistance = (lx, lz) => {
+    let best = Infinity;
+    for (let i = 0; i < coastPts.length; i++) {
+      const a = coastPts[i], b = coastPts[(i + 1) % coastPts.length];
+      const vx = b[0] - a[0], vz = b[1] - a[1];
+      const wx = lx - a[0], wz = lz - a[1];
+      const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / Math.max(vx * vx + vz * vz, 1e-6)));
+      const dx = wx - vx * t, dz = wz - vz * t;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < best) best = d2;
+    }
+    return Math.sqrt(best);
+  };
+  let lodTier = 0; // 0 < 150 m (full), 1 150-400 m (0.6), 2 > 400 m (0.4)
+  let lodBiasNow = 1;
+  let lastCoastDist = 0;
+  const applyLod = () => {
+    const d = coastDistance(localCam.position.x, localCam.position.z);
+    lastCoastDist = d;
+    // +-5 m hysteresis at each boundary so swimming along it does not flip every frame
+    if (lodTier === 0) { if (d > 155) lodTier = d > 405 ? 2 : 1; }
+    else if (lodTier === 1) { if (d > 405) lodTier = 2; else if (d < 145) lodTier = 0; }
+    else if (d < 395) lodTier = d < 145 ? 0 : 1;
+    const target = lodTier === 0 ? 1 : lodTier === 1 ? 0.6 : 0.4;
+    lodBiasNow = Math.min(1, target / Math.max(baseLod, 1e-3));
+    veg.lodBias = lodBiasNow;
+    terrain.setLodScale(lodBiasNow);
+  };
   const envMaterials = [];
   let lastEnvTex = null;
   let wasUnderwater = false;
@@ -208,6 +241,8 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   // ---- first light: LUTs, cloud map, environment, baked terrain shadow, streaming lists
   terrain.update(localCam, ISLAND_Q.shadowFar);
   updateLocalCamera(localCam, camera);
+  applyLod();
+  river.setFxDistance(localCam.position.distanceTo(river.fallsCenter));
   sky.update(0, scene, true);
   scene.environment = null;
   const initialExposure = tod.exposure;
@@ -386,6 +421,8 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     if (underwater) return;
 
     updateLocalCamera(localCam, cam);
+    applyLod();
+    river.setFxDistance(localCam.position.distanceTo(river.fallsCenter));
     terrain.update(localCam, ISLAND_Q.shadowFar);
     veg.update(localCam, 60);
     kit.update(localCam);
@@ -432,6 +469,9 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
       oceanRain: +Number(oceanU.rain.value || 0).toFixed(3),
       surfTime: +Number(surfU.time.value || 0).toFixed(3),
       flash: +weather.flash.toFixed(3),
+      lodTier,
+      lodBias: +lodBiasNow.toFixed(3),
+      coastDist: +lastCoastDist.toFixed(1),
       postFlash: +(post?.flash?.value ?? 0).toFixed(3),
       rainGroupVisible: weather.group.visible,
     }),

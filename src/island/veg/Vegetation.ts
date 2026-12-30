@@ -774,6 +774,9 @@ export class Vegetation {
   /** 0..1: the share of their range that `shrink` species draw (main.ts, from how deep under the canopy the camera is) */
   reach = 1;
   private lastReach = 1;
+  /** runtime multiplier on every species' LOD distances (1 = the preset's baked scale; see project-island.js far LOD) */
+  lodBias = 1;
+  private lastBias = 1;
 
   update(camera: THREE.PerspectiveCamera, shadowNear: number, force = false) {
     this.frame++;
@@ -784,8 +787,10 @@ export class Vegetation {
     camera.getWorldDirection(dir);
     // culled against a frustum 6 degrees wider than the view, so the camera can turn ~3 degrees (or walk 1.2 m)
     // before the lists need rebuilding: fewer instance-buffer uploads while the camera swings
-    const moved = cam.distanceTo(this.lastCam) > 1.2 || dir.angleTo(this.lastDir) > 0.05 || this.reach !== this.lastReach;
+    const bias = this.lodBias;
+    const moved = cam.distanceTo(this.lastCam) > 1.2 || dir.angleTo(this.lastDir) > 0.05 || this.reach !== this.lastReach || bias !== this.lastBias;
     this.lastReach = this.reach;
+    this.lastBias = bias;
     // the frame after priming re-culls so the collapsed instances go away
     // (nothing in the lists depends on anything but the camera: a periodic re-cull of a still camera only re-uploaded
     // megabytes of identical instances, a 40-80 ms stall every 20th frame whenever the GPU queue was full)
@@ -812,14 +817,17 @@ export class Vegetation {
     const cx = cam.x, cy = cam.y, cz = cam.z;
     for (const sp of this.species) {
       const nL = sp.lods.length;
-      const maxD = sp.lods[nL - 1].maxDist * (sp.shrink ? this.reach : 1);
+      const maxD = sp.lods[nL - 1].maxDist * bias * (sp.shrink ? this.reach : 1);
       const maxD2 = maxD * maxD;
       counts.length = nL;
       counts.fill(0);
       const caps = sp.meshes.map((row) => row[0].data.count);
       const mats = sp.meshes.map((row) => row[0].mesh.instanceMatrix.array as Float32Array);
       const datas = sp.meshes.map((row) => row[0].data.array as Float32Array);
-      const lim2 = sp.lods.map((l) => l.maxDist * l.maxDist);
+      const lim2 = sp.lods.map((l) => {
+        const d = l.maxDist * bias;
+        return d * d;
+      });
       const small = sp.radius < 1.5;
       const ci0 = Math.floor((cx - maxD + HALF_WORLD) / CELL), ci1 = Math.floor((cx + maxD + HALF_WORLD) / CELL);
       const cj0 = Math.floor((cz - maxD + HALF_WORLD) / CELL), cj1 = Math.floor((cz + maxD + HALF_WORLD) / CELL);

@@ -7,13 +7,12 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  Fn, Loop, If, Break, abs, cameraPosition, clamp, dot, exp, float, floor, fract, hash, max, min, mix, mx_noise_float,
+  Fn, If, abs, clamp, dot, exp, float, floor, fract, hash, max, min, mix, mx_noise_float,
   mx_fractal_noise_float, normalize, positionWorldDirection, pow, select, sin, smoothstep, sqrt, texture, uniform,
-  uv, vec2, vec3, vec4, length, screenCoordinate, interleavedGradientNoise, type N,
+  uv, vec2, vec3, vec4, length, type N,
 } from '../core/tsl';
 import { SUN_E, atmo, renderAtmosphereLUTs, skyRadiance, transmittanceAt, R_GROUND } from './Atmosphere';
-import { Q } from '../core/quality';
-import { wetness } from '../world/weatherUniforms';
+import { detailTexture } from '../../render/surface-detail.js';
 import { updateGradeLook, updateViewExposure } from '../core/grade';
 import { terrainShadowAt, updateTerrainShadow } from './TerrainShadow';
 import { initSunProbe, updateSunProbe } from './SunProbe';
@@ -218,7 +217,8 @@ export function skyColorNode(withSun: boolean) {
     // (darker still in the last ten degrees, where the deck pales into it: brighter, the dome showed below the deck as
     // a white band over the sea with a hard top edge; Atmosphere.ts's rain haze matches this horizon)
     const cie = float(1).add(above.y.mul(2)).div(3).mul(mix(float(0.65), float(1), smoothstep(0.0, 0.25, above.y)));
-    col.assign(mix(col, vec3(0.95, 0.97, 1.0).mul(lumRef.mul(2.0).mul(cie).mul(atmo.deck)), atmo.overcast));
+    const overcastCol = vec3(0.95, 0.97, 1.0).mul(lumRef.mul(2.0).mul(cie).mul(atmo.deck));
+    col.assign(mix(col, overcastCol, atmo.overcast));
     // night sky glow (moonlight scattered by the air, airglow, starlight) so the darkest sky is deep blue, not black,
     // and the image-based light keeps shadowed ground readable under the moon
     col.addAssign(vec3(0.0013, 0.0024, 0.0058).mul(atmo.night));
@@ -248,99 +248,46 @@ export function skyColorNode(withSun: boolean) {
       col.addAssign(sunC.mul(float(1).sub(smoothstep(0.25, 0.85, atmo.overcast))));
       col.addAssign(vec3(viewProbe));
     }
-    // ---- cumulus: ray-marched through the slab between the base and the tallest tops
-    const base = clouds.base, depth = clouds.depth;
-    const camY = cameraPosition.y;
-    const dy = max(dir.y, 0.008);
-    const t0 = max(base.sub(camY).div(dy), 0);
-    const t1 = min(base.add(depth).sub(camY).div(dy), t0.add(11000));
-    // This host has no TAA. More samples and stationary per-pixel stratification
-    // avoid the coherent slab contours left by a constant half-step offset.
-    const STEPS = withSun ? Math.max(32, Math.round(Q.cloudSteps * 3)) : 16;
-    const dt = t1.sub(t0).div(STEPS);
-    // Spatial only: do not advance clouds.frame here (that would sparkle without TAA).
-    const jitter = interleavedGradientNoise(screenCoordinate.xy);
-    const T = float(1).toVar();
-    const Lc = vec3(0).toVar();
-    const l = normalize(clouds.lightDir);
-    const cosT = dot(dir, l);
-    const hg = (g: number) => float((1 - g * g) / (4 * Math.PI)).div(pow(float(1 + g * g).sub(cosT.mul(2 * g)), 1.5));
-    const phase = hg(0.62).mul(0.55).add(hg(-0.12).mul(0.45));
-    const lightRad = vec3(clouds.lightColor);
-    const sigma = mix(float(0.03), float(0.05), clouds.thickness);
-    // cloud base lit from below by the sea and the land (a little), from above by the sky dome (under an overcast the
-    // dome above the deck is more cloud: grey light, not the blue of a clear zenith)
-    const zenSky = mix(zen, vec3(dot(zen, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.95, 0.98, 1.04)), atmo.overcast.mul(0.8));
-    const ambTop = zenSky.mul(2.1).add(vec3(0.0012, 0.0016, 0.0026).mul(atmo.night));
-    const ambBot = ambTop.mul(0.32).add(vec3(0.01, 0.02, 0.025).mul(lightRad.dot(vec3(0.33)).mul(0.25)));
-    If(dir.y.greaterThan(0.004).and(camY.lessThan(base)).and(t0.lessThan(70000)), () => {
-      Loop(STEPS, ({ i }: { i: N }) => {
-        const t = t0.add(float(i).add(jitter).mul(dt));
-        const p = cameraPosition.add(dir.mul(t));
-        const h = p.y.sub(base).div(depth);
-        const d = cloudDensity(p, h);
-        If(d.greaterThan(0.002), () => {
-          // light toward the sun (or moon): two taps through the cloud
-          const p1 = p.add(l.mul(110)), p2 = p.add(l.mul(380));
-          const d1 = cloudDensity(p1, p1.y.sub(base).div(depth), false);
-          const d2 = cloudDensity(p2, p2.y.sub(base).div(depth), false);
-          const tauL = d1.mul(110).add(d2.mul(270)).mul(sigma);
-          const tL = exp(tauL.negate()).mul(0.72).add(exp(tauL.mul(-0.22)).mul(0.28));
-          // powder: thin edges facing away from the light are darker (in-scatter has not built up yet)
-          const powder = float(1).sub(exp(d.mul(sigma).mul(-160))).mul(0.7).add(0.3);
-          const direct = lightRad.mul(tL).mul(phase).mul(powder).mul(Math.PI * 4 * 0.55);
-          const amb = mix(ambBot, ambTop, smoothstep(0.0, 0.8, h));
-          const stepT = exp(d.mul(sigma).mul(dt).negate());
-          Lc.addAssign(T.mul(float(1).sub(stepT)).mul(direct.add(amb)));
-          T.mulAssign(stepT);
-        });
-        If(T.lessThan(0.02), () => {
-          Break();
-        });
-      });
-      // the clouds sit in the haze: far ones pale toward the sky behind them. An overcast deck pales all the way into
-      // the grey dome before the cloud map ends (~18 km out): else it stops in a hard edge a few degrees above the
-      // horizon with a bright strip of bare dome below it
-      const tm = t0.add(t1).mul(0.5);
-      const haze = float(1).sub(exp(tm.mul(-1 / 21000))).mul(0.9).max(smoothstep(8000, 18000, tm).mul(smoothstep(0.3, 0.9, atmo.overcast))).max(smoothstep(30000, 70000, t0));
-      const dark = float(1).sub(clouds.thickness.mul(0.55)).mul(float(1).sub(atmo.overcast.mul(0.25)));
-      const seen = mix(Lc.mul(dark), col.mul(float(1).sub(T)), haze);
-      col.assign(col.mul(T).add(seen));
-    });
-    if (withSun) {
-      // ---- rain shafts: grey curtains hanging from the bases of the raining cells, slanting downwind, seen low over
-      // the horizon (rain nearer than ~600 m is the scene's mist). Rain at a height left the base `below / fall`
-      // seconds ago, so its cloud is upwind by the drift in that time; noise on that source spot streaks the curtain
-      // along the fall line.
-      If(clouds.rain.greaterThan(0.02).and(dir.y.lessThan(0.5)).and(dir.y.greaterThan(-0.01)).and(camY.lessThan(base)), () => {
-        const drift = wetness.windDir.mul(wetness.wind.mul(8).div(9.5));
-        const Tr = float(1).toVar();
-        const acc = float(0).toVar();
-        // Stationary spatial jitter also breaks up concentric rain-shaft slices.
-        const jit = interleavedGradientNoise(screenCoordinate.xy.add(37.2));
-        Loop(10, ({ i }: { i: N }) => {
-          const ta = float(1400).mul(pow(float(1.3), float(i)));
-          const tb = ta.mul(1.3);
-          const tm = mix(ta, tb, jit);
-          const p = cameraPosition.add(dir.mul(tm));
-          const below = base.sub(p.y);
-          If(below.greaterThan(0).and(p.y.greaterThan(-5)), () => {
-            const src = p.xz.sub(drift.mul(below));
-            const c = cloudAt(src);
-            // the rain falls in shafts a kilometre or two across under the heaviest cells, with gaps between them
-            const shaft = smoothstep(0.55, 0.75, mx_noise_float(vec3(src.mul(1 / 2600), 3.7)).mul(0.5).add(0.5));
-            const streak = mx_noise_float(vec3(src.mul(1 / 170), atmo.time.mul(0.015))).mul(0.5).add(0.5);
-            const dens = c.x.mul(shaft).mul(clouds.rain).mul(mix(float(0.3), float(1), smoothstep(0.3, 0.75, streak))).mul(smoothstep(0, 260, below));
-            // (a shaft two kilometres across greys the sky behind it by about a quarter: a curtain, not a tint)
-            const stepT = exp(dens.mul(4e-4).mul(tb.sub(ta)).negate());
-            acc.addAssign(Tr.mul(float(1).sub(stepT)));
-            Tr.mulAssign(stepT);
-          });
-        });
-        const grey = dot(col, vec3(0.2126, 0.7152, 0.0722)).mul(0.5);
-        col.assign(mix(col, vec3(0.95, 0.98, 1.02).mul(grey), acc.mul(smoothstep(0.5, 0.22, dir.y))));
-      });
-    }
+    // ---- painted cumulus: the original coral-reef sky's cheap 2-D cloud layer (three detail-texture lookups on a
+    // flat plane overhead + horizon towers), driven by the island weather so it still darkens into a grey deck under
+    // rain and storm, dims at night and drifts with the wind. Replaces the previous volumetric ray-march.
+    const tex = detailTexture();
+    const drift = clouds.drift.mul(0.0018);
+    const coverK = smoothstep(0.42, 0.98, clouds.coverage);
+    const cloudDensity = (p: N) =>
+      texture(tex, p.mul(0.055).add(drift).add(vec2(0, 0.31))).b.mul(0.62)
+        .add(texture(tex, p.mul(0.19).add(drift.mul(2)).add(vec2(0.47, 0))).b.mul(0.27))
+        .add(texture(tex, p.mul(0.67).add(drift.mul(3)).add(vec2(0, 0.11))).b.mul(0.11));
+    const hUp = max(dir.y, 0.0);
+    const plane = dir.xz.div(hUp.add(0.12)).mul(1.9);
+    const d = cloudDensity(plane);
+    const toward = cloudDensity(plane.add(vec2(sun.x, sun.z).mul(0.22)));
+    const lit = float(1).sub(smoothstep(0.56, 0.72, toward).mul(0.75));
+    const sunT = transmittanceAt(float(R_GROUND).add(atmo.camHeight), max(sun.y, 0.02));
+    const sunTint = sunT.div(max(dot(sunT, vec3(0.333333)), 1e-3));
+    const dayLit = vec3(0.97, 0.97, 0.95).mul(lumRef.mul(2.6)).mul(mix(vec3(1.0), sunTint, 0.45));
+    const dayShade = vec3(0.58, 0.65, 0.76).mul(lumRef.mul(2.0)).mul(mix(vec3(1.0), sunTint, 0.3));
+    const nightLift = vec3(0.005, 0.007, 0.011).mul(atmo.night);
+    const litWhite = mix(dayShade, dayLit, lit).add(nightLift);
+    const greyCloud = overcastCol.mul(mix(float(0.72), float(1.14), lit)).mul(mix(float(1.0), float(0.82), clouds.thickness));
+    const cloudCol = mix(litWhite, greyCloud, smoothstep(0.2, 0.75, atmo.overcast));
+    const th = mix(float(0.585), float(0.34), coverK);
+    const span = mix(float(0.08), float(0.10), coverK);
+    const mask = smoothstep(th, th.add(span), d);
+    const lowFade = smoothstep(0.015, 0.1, dir.y);
+    const zenithThin = float(1).sub(smoothstep(0.55, 0.95, dir.y).mul(mix(float(0.8), float(0.1), coverK)));
+    const cover = mask.mul(lowFade).mul(zenithThin);
+    col.assign(mix(col, cloudCol, cover.mul(0.96)));
+    // distant towers sitting on the horizon
+    const around = dir.xz.div(max(length(dir.xz), 1e-4));
+    const bank = texture(tex, around.mul(0.43).add(vec2(0.2, 0.7))).b;
+    const bankFine = texture(tex, vec2(around.x.mul(2.1).add(dir.y.mul(9)), around.y.mul(2.1).sub(dir.y.mul(7)))).b;
+    const top = smoothstep(0.42, 0.75, bank).mul(0.085).add(bankFine.sub(0.5).mul(0.06));
+    const tower = smoothstep(0.0, 0.012, top.sub(dir.y)).mul(smoothstep(-0.005, 0.02, dir.y));
+    const towerLit = mix(dayShade, dayLit, smoothstep(0.0, 0.07, dir.y)).add(nightLift);
+    const towerCol = mix(towerLit, greyCloud.mul(0.92), smoothstep(0.35, 0.9, atmo.overcast));
+    col.assign(mix(col, towerCol, tower.mul(0.9).mul(float(1).sub(atmo.overcast.mul(0.35)))));
+
     // below the horizon (the environment map's lower half): light bounced off the ground (sand, leaves, sea) under
     // the sun and the sky, so undersides and trunks get a neutral bounce instead of a colour of their own; it fades
     // at a low sun so shade stays cool (sky-lit) against the warm light

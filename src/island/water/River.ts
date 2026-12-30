@@ -27,6 +27,8 @@ import { HALF_WORLD, WORLD_SIZE } from '../world/layout';
 import { ISLAND_PLACEMENT, islandCamera, islandPoint, islandXZ } from '../world/placement';
 
 export const riverU = { time: uniform(0) };
+/** splash / mist / churn fade: 1 near the falls, fading out 50-65 m away so far views skip them */
+export const riverFxU = { fade: uniform(1) };
 /** TEMP diagnostics (falls helper): runtime switches for the pool's mirror */
 export const poolDbg = { flip: uniform(0), mirror: uniform(1) };
 (window as unknown as { __fallsDbg?: unknown }).__fallsDbg = poolDbg;
@@ -79,6 +81,17 @@ export class River {
   }
 
   private waterMats: { m: THREE.MeshStandardNodeMaterial; env: number }[] = [];
+  /** the costly far-detail effects (splash, mist, churn) hidden past 65 m */
+  private fx: THREE.Object3D[] = [];
+
+  /** full under 50 m, fading out to nothing at 65 m */
+  setFxDistance(distance: number) {
+    const t = Math.min(1, Math.max(0, (65 - distance) / 15));
+    const fade = t * t * (3 - 2 * t);
+    riverFxU.fade.value = fade;
+    const on = fade > 0.001;
+    for (const o of this.fx) o.visible = on;
+  }
 
   /**
    * The sky reflection on the river: banks and canopy hide most of the sky over it, so it takes the shared
@@ -615,7 +628,7 @@ export class River {
       const puff = smoothstep(1.0, 0.0, r).pow(mist ? 1.5 : 2.1).mul(lump.mul(1.4).sub(0.1).clamp(0.2, 1.2));
       // soft where it meets rock, and thinning into the water's surface (the pool's depth would cut it in a line)
       const soft = smoothstep(0.0, 1.4, sceneViewDepth(screenUV).sub(positionView.z.negate())).mul(smoothstep(c.y - 0.1, c.y + (mist ? 0.6 : 0.3), positionWorld.y));
-      const a = puff.mul(fade).mul(soft);
+      const a = puff.mul(fade).mul(soft).mul(riverFxU.fade);
       m.colorNode = vec4(lit, a);
       m.opacityNode = a;
       m.mrtNode = effectMRT(a);
@@ -625,6 +638,7 @@ export class River {
       sprite.renderOrder = mist ? 14 : 13;
       sprite.name = mist ? 'falls_mist' : 'falls_splash';
       this.group.add(sprite);
+      this.fx.push(sprite);
     };
     make(preset === 'low' ? 80 : 210, false);
     make(preset === 'low' ? 48 : 110, true);
@@ -683,7 +697,7 @@ export class River {
     // (the clumps' undersides and the gaps between them in their own shade)
     const shade = smoothstep(-0.1, 0.5, body).mul(0.4).add(0.6);
     const soft = smoothstep(0.0, 0.8, sceneViewDepth(screenUV).sub(positionView.z.negate())).mul(smoothstep(c.y - 0.35, c.y + 0.25, p.y));
-    const a = smoothstep(-0.2, 0.55, body).mul(pow(smoothstep(1.0, 0.1, U.y), 1.6)).mul(soft).mul(0.9);
+    const a = smoothstep(-0.2, 0.55, body).mul(pow(smoothstep(1.0, 0.1, U.y), 1.6)).mul(soft).mul(0.9).mul(riverFxU.fade);
     m.colorNode = vec4(lit.mul(shade), a);
     m.opacityNode = a;
     m.mrtNode = effectMRT(a);
@@ -692,6 +706,7 @@ export class River {
     mesh.frustumCulled = false;
     mesh.name = 'falls_boil';
     this.group.add(mesh);
+    this.fx.push(mesh);
   }
 
   update(t: number) {
