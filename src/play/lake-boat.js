@@ -1,5 +1,6 @@
 // A small rowboat moored on the island lake (see LAKE in island/world/layout.ts).
-// Board with F near the boat, steer with W/S + A/D (Shift faster), alight near the shore with F.
+// Board with B near the boat, steer with W/S + A/D (Shift faster), alight near the shore with B.
+// F teleports Sasha to the island spawn beach.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { uv, texture, vec2, float, smoothstep, vec4, vec3 } from 'three/tsl';
@@ -158,7 +159,11 @@ export async function createLakeBoat({ scene, camera, hf }) {
     sw.setPose([p.x, p.y, p.z], [p.x + dir.x * 8, p.y - 0.35, p.z + dir.z * 8]);
   };
   const teleportToIsland = (sw) => {
-    if (riding) return;
+    if (riding) {
+      riding = false;
+      speed = 0; throttle = 0;
+      sw.setRiding(false);
+    }
     const [lx, lz] = SPAWN.player;
     const h = hf.height(lx, lz);
     const wx = ISLAND_PLACEMENT.x - lx, wz = ISLAND_PLACEMENT.z - lz;
@@ -168,13 +173,13 @@ export async function createLakeBoat({ scene, camera, hf }) {
     sw.release();
   };
   const onKey = (e) => {
-    if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const sw = currentSwimmer;
     if (!sw) return;
-    if (e.shiftKey) { teleportToIsland(sw); return; }
+    if (e.code === 'KeyF') { teleportToIsland(sw); return; }
+    if (e.code !== 'KeyB') return;
     if (!riding && canBoard(sw)) board(sw);
     else if (riding) alight(sw);
-    else teleportToIsland(sw);
   };
   let currentSwimmer = null;
   addEventListener('keydown', onKey);
@@ -226,7 +231,7 @@ export async function createLakeBoat({ scene, camera, hf }) {
       camera.lookAt(tmpLook);
       const fov = 58 + Math.min(8, Math.abs(speed) * 1.4);
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
-      hint.textContent = 'F 下船（靠近岸边）';
+      hint.textContent = 'B 下船（靠近岸边）';
       hint.style.display = findShore() ? 'block' : 'none';
       updateWake(dt);
     } else {
@@ -234,7 +239,7 @@ export async function createLakeBoat({ scene, camera, hf }) {
       group.position.set(pos.x, LEVEL + bob, pos.z);
       group.rotation.set(Math.sin(time * 0.9) * 0.012, yaw, Math.sin(time * 1.2 + 0.7) * 0.018);
       if (canBoard(swimmer)) {
-        hint.textContent = 'F 上船';
+        hint.textContent = 'B 上船';
         hint.style.display = 'block';
       } else {
         hint.style.display = 'none';
