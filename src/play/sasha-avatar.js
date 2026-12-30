@@ -16,13 +16,14 @@ const BASE_DISTANCE = 3.8;
 const SHOULDER = 0.35;
 const LOOK_HEIGHT = 1.3;     // follow target above her feet on land
 const CAMERA_FLOOR = 0.28;   // keep the camera above the water / ground
+const SIT_HIP = 0.38;        // hip height in Sasha's Sitting Idle clip (model units, before holder scale)
 
 const dampAngle = (a, b, rate, dt) => {
   const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
   return a + d * (1 - Math.exp(-rate * dt));
 };
 
-export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt = waveHeight }) {
+export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt = waveHeight, boat = null }) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(beachAssets.sasha.url);
   const scene = gltf.scene;
@@ -148,6 +149,8 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
   let heading = 0, hasHeading = false;
   let active = false, blend = 0;
   let locoPhase = 0, swimTime = 0, treadTime = 0, idleTime = 0, airTime = 0, lastState = null;
+  let rideTime = 0;
+  const seatVec = new THREE.Vector3();
 
   function hidden() {
     holder.visible = false;
@@ -157,12 +160,61 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
     wasMoving = false;
   }
 
+  function updateRiding(dt, time) {
+    currentTime = time;
+    printU.time.value = time;
+    const k = 1 - Math.exp(-dt * 12);
+    for (const name of actions.keys()) {
+      const cur = weights[name] ?? 0;
+      const t = name === 'Sitting Idle' ? 1 : 0;
+      let w = cur + (t - cur) * k;
+      if (w < 0.002 && t === 0) w = 0;
+      weights[name] = w;
+      const a = actions.get(name);
+      a.enabled = w > 0.002;
+      a.setEffectiveWeight(w);
+    }
+    if (!actions.has('Sitting Idle')) return;
+    rideTime = (rideTime + dt) % durations.get('Sitting Idle');
+    actions.get('Sitting Idle').time = rideTime;
+    mixer.update(0);
+    let compX = 0, compZ = 0;
+    for (const [name, a] of actions) {
+      const w = weights[name] ?? 0;
+      if (w < 0.002) continue;
+      const root = rootTracks.get(name)?.evaluate(a.time);
+      if (root) { compX += root[0] * w; compZ += root[2] * w; }
+    }
+    inner.position.x = baseX - compX;
+    inner.position.z = baseZ - compZ;
+    inner.position.y = baseY;
+    const g = boat.group;
+    g.updateMatrixWorld();
+    const seat = boat.seat;
+    // hip joint height of the sitting clip relative to the holder origin (model units * holder scale)
+    const hipWorldY = seat.y + 0.16;
+    seatVec.set(seat.x, hipWorldY - SIT_HIP * scale, seat.z);
+    g.localToWorld(seatVec);
+    holder.position.copy(seatVec);
+    holder.quaternion.copy(g.quaternion);
+    holder.visible = true;
+    active = false;
+    blend = 0;
+    hasHeading = false;
+    wasMoving = false;
+    lastState = null;
+  }
+
   function update(dt, time) {
     if (!(dt > 0)) dt = 0;
     currentTime = time;
     printU.time.value = time;
     const state = swimmer.state;
-    if (state === 'under' || swimmer.held || swimmer.riding) {
+    if (swimmer.riding && boat) {
+      updateRiding(dt, time);
+      return;
+    }
+    if (state === 'under' || swimmer.held) {
       hidden();
       return;
     }

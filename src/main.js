@@ -206,11 +206,11 @@ async function main() {
     const [lx, lz] = toIslandLocal(x, z);
     return inLake(lx, lz) ? lakeSurfaceAt(lx, lz, time) : waveHeight(x, z, time);
   };
+  const lakeBoat = createLakeBoat({ scene, camera, hf: projectIsland.hf });
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight });
-  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt });
+  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
   scene.add(sashaAvatar.footprints);
-  const lakeBoat = createLakeBoat({ scene, camera, hf: projectIsland.hf });
   senses.listen(swimmer);
   const breach = createBreach({ swimmer, particles, post, renderer, camera, world });
   const audio = createLiveAudio({ swimmer, camera, fishes });
@@ -386,8 +386,8 @@ async function main() {
     if (!overview) overviewInitialized = false;
     // you move first: the fish, the turtle and the culling all react to where you are
     swimmer.update(realDt, world.time, baseFov * swimZoom);
-    sashaAvatar.update(realDt, world.time);
     lakeBoat.update(realDt, world.time, swimmer);
+    sashaAvatar.update(realDt, world.time);
     if (overview || overviewMix > 0.001) {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
