@@ -179,7 +179,11 @@ async function main() {
   // up to the river lip 20 m above when swimming against the cliff (that floated Sasha up to the top of the falls)
   const poolSurfaceAt = (lx, lz) => {
     const pl = projectIsland.hf.meta.pool;
-    return Math.hypot(lx - pl.p[0], lz - pl.p[1]) < pl.r + 3.5 ? pl.level : -Infinity;
+    const d = Math.hypot(lx - pl.p[0], lz - pl.p[1]);
+    if (d < pl.r + 1.0) return pl.level;
+    // only extend past the basin rim over rock (the falls foot), never over the low cascade channel beyond it
+    if (d < pl.r + 3.5 && projectIsland.hf.height(lx, lz) > pl.level - 1.0) return pl.level;
+    return -Infinity;
   };
   const riverWaterAt = (lx, lz) => {
     let best = -Infinity, bestD = Infinity;

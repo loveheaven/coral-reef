@@ -180,22 +180,34 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     const d = Math.hypot(sw.position.x - pos.x, sw.position.z - pos.z);
     return d < BOARD_RADIUS;
   };
-  const findShore = () => {
+  // nearest dry, gentle bank around the boat (rings outward in every direction, not just the radial ray)
+  const searchShore = () => {
     const [lx0, lz0] = toLocal(pos.x, pos.z);
-    const vx = lx0 - CX, vz = lz0 - CZ;
-    const l = Math.hypot(vx, vz) || 1;
-    const dx = vx / l, dz = vz / l;
-    for (let d = 0; d <= 80; d += 1) {
-      const lx = lx0 + dx * d, lz = lz0 + dz * d;
-      const r = lakeR(lx, lz);
-      if (r < 1.14) continue;
-      const h = hf.height(lx, lz);
-      if (h >= LEVEL + 0.25) {
+    let best = null, bestD = Infinity;
+    for (let d = 0.5; d <= 60 && d <= bestD; d += 0.75) {
+      const ring = Math.max(8, Math.ceil((2 * Math.PI * d) / 1.5));
+      for (let k = 0; k < ring; k++) {
+        const a = (k / ring) * Math.PI * 2;
+        const lx = lx0 + Math.cos(a) * d, lz = lz0 + Math.sin(a) * d;
+        if (lakeR(lx, lz) < 1.02) continue;
+        const h = hf.height(lx, lz);
+        if (h < LEVEL + 0.25 || h > LEVEL + 6) continue;
         const [wx, wz] = toWorld(lx, lz);
-        return new THREE.Vector3(wx, h + 1.65, wz);
+        const dist = Math.hypot(wx - pos.x, wz - pos.z);
+        if (dist < bestD) {
+          bestD = dist;
+          best = new THREE.Vector3(wx, h + 1.65, wz);
+        }
       }
     }
-    return null;
+    return best;
+  };
+  let shoreCache = { x: 1e9, z: 1e9, res: null };
+  const findShore = (force = false) => {
+    if (!force && Math.hypot(pos.x - shoreCache.x, pos.z - shoreCache.z) < 2.0) return shoreCache.res;
+    const res = searchShore();
+    shoreCache = { x: pos.x, z: pos.z, res };
+    return res;
   };
   const board = (sw) => {
     riding = true;
@@ -205,7 +217,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     // keep the boat where it is; the camera eases into chase view
   };
   const alight = (sw) => {
-    const p = findShore();
+    const p = findShore(true);
     if (!p) return;
     riding = false;
     sw.setRiding(false);
