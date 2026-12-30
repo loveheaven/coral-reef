@@ -3,7 +3,7 @@
 // F teleports Sasha to the island spawn beach.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { uv, texture, vec2, float, smoothstep, vec4, vec3 } from 'three/tsl';
+import { uv, texture, vec2, float, smoothstep, vec4, vec3, mix } from 'three/tsl';
 import { LAKE, SPAWN } from '../island/world/layout.ts';
 import { ISLAND_PLACEMENT } from '../island/world/placement.ts';
 import { laceTex } from '../island/water/surf.ts';
@@ -17,7 +17,7 @@ const toLocal = (wx, wz) => [ISLAND_PLACEMENT.x - wx, ISLAND_PLACEMENT.z - wz];
 const toWorld = (lx, lz) => [ISLAND_PLACEMENT.x - lx, ISLAND_PLACEMENT.z - lz];
 const lakeR = (lx, lz) => Math.hypot((lx - CX) / RX, (lz - CZ) / RZ);
 
-export async function createLakeBoat({ scene, camera, hf }) {
+export async function createLakeBoat({ scene, camera, hf, canvas }) {
   const group = new THREE.Group();
   group.name = 'lake-boat';
   // the 4.1 m cedar runabout from sierra-water (exported to GLB from its procedural launch model, skipper removed)
@@ -28,7 +28,9 @@ export async function createLakeBoat({ scene, camera, hf }) {
   const metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.78 });
   boatModel.traverse((o) => {
     if (!o.isMesh) return;
-    o.castShadow = true;
+    // no cast shadow on the lake: the island sun shadow is hard-edged and turned the water under the hull into a
+    // large black wedge; the sierra runabout reads better without it
+    o.castShadow = false;
     o.receiveShadow = true;
     if (/windscreen/i.test(o.name)) o.material = glassMat;
     else if (/propeller|rudder|helm/i.test(o.name)) o.material = metalMat;
@@ -56,12 +58,14 @@ export async function createLakeBoat({ scene, camera, hf }) {
   wakeMat.fog = false;
   wakeMat.side = THREE.DoubleSide;
   const wU = uv();
-  const lace = texture(laceTex, vec2(wU.x.mul(1.7), wU.y.mul(5.2))).a;
-  const across = smoothstep(0.0, 0.24, wU.x).mul(float(1).sub(smoothstep(0.76, 1.0, wU.x)));
-  const fade = float(1).sub(smoothstep(0.08, 0.95, wU.y));
-  const wAlpha = across.mul(fade).mul(smoothstep(0.22, 0.72, lace)).mul(0.88);
-  wakeMat.colorNode = vec4(vec3(0.88, 0.93, 0.95), 1);
-  wakeMat.opacityNode = wAlpha;
+  const laceA = texture(laceTex, vec2(wU.x.mul(2.6), wU.y.mul(12.0))).a;
+  const laceB = texture(laceTex, vec2(wU.x.mul(6.0), wU.y.mul(22.0))).a;
+  const lace = laceA.mul(0.65).add(laceB.mul(0.35));
+  const across = smoothstep(0.0, 0.3, wU.x).mul(float(1).sub(smoothstep(0.7, 1.0, wU.x)));
+  const fade = float(1).sub(smoothstep(0.05, 0.95, wU.y));
+  const detail = mix(float(0.16), float(0.86), smoothstep(0.15, 0.8, lace));
+  const wAlpha = across.mul(fade).mul(detail).mul(0.62);
+  wakeMat.colorNode = vec4(vec3(0.82, 0.9, 0.93), wAlpha);
   const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
   wakeMesh.frustumCulled = false;
   wakeMesh.renderOrder = 11.04;
@@ -92,7 +96,7 @@ export async function createLakeBoat({ scene, camera, hf }) {
       const l = Math.hypot(tx, tz) || 1;
       const nx = -tz / l, nz = tx / l;
       const ageF = Math.min(1, p.age / WAKE_AGE);
-      const half = 0.28 + 1.15 * ageF;
+      const half = 0.22 + 0.95 * ageF;
       const y = LEVEL + 0.035;
       const b = i * 6;
       wpos[b] = p.x + nx * half; wpos[b + 1] = y; wpos[b + 2] = p.z + nz * half;
@@ -112,6 +116,7 @@ export async function createLakeBoat({ scene, camera, hf }) {
   const centerW = toWorld(CX, CZ);
   let yaw = Math.atan2(centerW[0] - pos.x, centerW[1] - pos.z);
   let speed = 0, throttle = 0, riding = false;
+  let orbitYaw = 0, orbitPitch = 0.34, orbitZoom = 1;
   const tmpF = new THREE.Vector3(), tmpCam = new THREE.Vector3(), tmpLook = new THREE.Vector3();
   camera.fov = camera.fov || 62;
 
@@ -146,6 +151,7 @@ export async function createLakeBoat({ scene, camera, hf }) {
     riding = true;
     sw.setRiding(true);
     throttle = 0; speed = 0;
+    orbitYaw = 0; orbitPitch = 0.34; orbitZoom = 1;
     // keep the boat where it is; the camera eases into chase view
   };
   const alight = (sw) => {
@@ -185,6 +191,52 @@ export async function createLakeBoat({ scene, camera, hf }) {
   };
   let currentSwimmer = null;
   addEventListener('keydown', onKey);
+  // ---- orbit the chase camera while riding: mouse drag / pointer lock, one-finger touch, pinch/wheel zoom
+  const orbitBy = (dx, dy) => {
+    orbitYaw -= dx * 0.005;
+    orbitPitch = Math.min(1.15, Math.max(0.06, orbitPitch + dy * 0.004));
+  };
+  let dragging = false, lastMX = 0, lastMY = 0;
+  canvas?.addEventListener('mousedown', (e) => {
+    if (!riding || e.button !== 0) return;
+    dragging = true; lastMX = e.clientX; lastMY = e.clientY;
+  });
+  addEventListener('mouseup', () => { dragging = false; });
+  addEventListener('mousemove', (e) => {
+    if (!riding) return;
+    if (document.pointerLockElement === canvas) { orbitBy(e.movementX, e.movementY); return; }
+    if (!dragging) return;
+    orbitBy(e.movementX || (e.clientX - lastMX), e.movementY || (e.clientY - lastMY));
+    lastMX = e.clientX; lastMY = e.clientY;
+  });
+  const touchPts = new Map();
+  canvas?.addEventListener('pointerdown', (e) => {
+    if (!riding || e.pointerType !== 'touch') return;
+    touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  });
+  canvas?.addEventListener('pointermove', (e) => {
+    if (!riding || e.pointerType !== 'touch') return;
+    const t = touchPts.get(e.pointerId);
+    if (!t) return;
+    if (touchPts.size === 1) orbitBy((e.clientX - t.x) * 1.2, (e.clientY - t.y) * 1.2);
+    else {
+      const other = [...touchPts.entries()].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) {
+        const d0 = Math.hypot(t.x - other.x, t.y - other.y);
+        const d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (d0 > 1 && d1 > 1) orbitZoom = Math.min(2.2, Math.max(0.55, orbitZoom * d0 / d1));
+      }
+    }
+    t.x = e.clientX; t.y = e.clientY;
+  });
+  const upTouch = (e) => touchPts.delete(e.pointerId);
+  canvas?.addEventListener('pointerup', upTouch);
+  canvas?.addEventListener('pointercancel', upTouch);
+  addEventListener('wheel', (e) => {
+    if (!riding) return;
+    e.preventDefault();
+    orbitZoom = Math.min(2.2, Math.max(0.55, orbitZoom * Math.exp(e.deltaY * 0.001)));
+  }, { passive: false });
 
   function update(dt, time, swimmer) {
     currentSwimmer = swimmer;
@@ -225,11 +277,18 @@ export async function createLakeBoat({ scene, camera, hf }) {
       group.position.set(pos.x, LEVEL + bob, pos.z);
       group.rotation.set(Math.sin(time * 0.9) * 0.012 + speed * 0.012, yaw, Math.sin(time * 1.2 + 0.7) * 0.018);
       const f2 = forwardOf(yaw);
-      tmpCam.set(pos.x - f2.x * (9.2 + speed * 0.4), LEVEL + 3.8 + bob, pos.z - f2.z * (9.2 + speed * 0.4));
-      camera.position.x = damp(camera.position.x, tmpCam.x, 5.5, dt);
-      camera.position.y = damp(camera.position.y, tmpCam.y, 5.5, dt);
-      camera.position.z = damp(camera.position.z, tmpCam.z, 5.5, dt);
-      tmpLook.set(pos.x + f2.x * 4.6, LEVEL + 1.0, pos.z + f2.z * 4.6);
+      const camDist = (9.2 + speed * 0.4) * orbitZoom;
+      const camAng = yaw + Math.PI + orbitYaw;
+      const ce = Math.cos(orbitPitch), se = Math.sin(orbitPitch);
+      tmpCam.set(
+        pos.x + Math.sin(camAng) * camDist * ce,
+        Math.max(LEVEL + 0.45, LEVEL + 0.9 + se * camDist + bob),
+        pos.z + Math.cos(camAng) * camDist * ce,
+      );
+      camera.position.x = damp(camera.position.x, tmpCam.x, 9, dt);
+      camera.position.y = damp(camera.position.y, tmpCam.y, 9, dt);
+      camera.position.z = damp(camera.position.z, tmpCam.z, 9, dt);
+      tmpLook.set(pos.x + f2.x * 1.5, LEVEL + 1.0, pos.z + f2.z * 1.5);
       camera.lookAt(tmpLook);
       const fov = 58 + Math.min(8, Math.abs(speed) * 1.4);
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }

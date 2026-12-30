@@ -229,7 +229,7 @@ async function main() {
     if (rw > -Infinity) return rw + 0.01;
     return waveHeight(x, z, time);
   };
-  const lakeBoat = await createLakeBoat({ scene, camera, hf: projectIsland.hf });
+  const lakeBoat = await createLakeBoat({ scene, camera, hf: projectIsland.hf, canvas });
   const waterBottom = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
     return inLake(lx, lz) || poolWaterAt(lx, lz) > -Infinity || riverWaterAt(lx, lz) > -Infinity
