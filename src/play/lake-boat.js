@@ -1,6 +1,6 @@
 // A small rowboat moored on the island lake (see LAKE in island/world/layout.ts).
 // Board with B near the boat, steer with W/S + A/D (Shift faster), alight near the shore with B.
-// F teleports Sasha to the island spawn beach.
+// F teleports Sasha to the river/lake junction (Shift+F: the island spawn beach).
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { uv, texture, vec2, float, smoothstep, vec4, vec3, mix } from 'three/tsl';
@@ -165,27 +165,34 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     sw.setPose([p.x, p.y, p.z], [p.x + dir.x * 8, p.y - 0.35, p.z + dir.z * 8]);
     sw.release();
   };
-  const teleportToIsland = (sw) => {
-    if (riding) {
-      riding = false;
-      speed = 0; throttle = 0;
-      sw.setRiding(false);
-    }
+  const stopRiding = (sw) => {
+    if (!riding) return;
+    riding = false;
+    speed = 0; throttle = 0;
+    sw.setRiding(false);
+  };
+  const teleportTo = (sw, lx, lz, lookWx, lookWz) => {
+    stopRiding(sw);
     wakePts.length = 0;
     wakeMesh.visible = false;
-    const [lx, lz] = SPAWN.player;
     const h = hf.height(lx, lz);
     const wx = ISLAND_PLACEMENT.x - lx, wz = ISLAND_PLACEMENT.z - lz;
     const wy = (Number.isFinite(h) ? h : 0) + 1.65;
-    // local +x (east, out to sea) is world -x after the island's 180-degree placement
-    sw.setPose([wx, wy, wz], [wx - 10, wy - 0.25, wz]);
+    sw.setPose([wx, wy, wz], [lookWx, wy - 0.25, lookWz]);
     sw.release();
+  };
+  // F: the debugging spot at the river/lake junction (west shore beside the moored boat, looking over the lake)
+  const JUNCTION = { x: 201.5, z: -55.1 };
+  const teleportToIsland = (sw) => teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(CX, CZ));
+  const teleportToSpawn = (sw) => {
+    const [lx, lz] = SPAWN.player;
+    teleportTo(sw, lx, lz, ISLAND_PLACEMENT.x - lx - 10, ISLAND_PLACEMENT.z - lz);
   };
   const onKey = (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const sw = currentSwimmer;
     if (!sw) return;
-    if (e.code === 'KeyF') { teleportToIsland(sw); return; }
+    if (e.code === 'KeyF') { if (e.shiftKey) teleportToSpawn(sw); else teleportToIsland(sw); return; }
     if (e.code !== 'KeyB') return;
     if (!riding && canBoard(sw)) board(sw);
     else if (riding) alight(sw);
