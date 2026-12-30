@@ -91,6 +91,22 @@ const toggles = {
     'R._piUpdate = R.projectIsland.update; R.projectIsland.update = () => {}; R._piVis = R.projectIsland.group.visible; R.projectIsland.group.visible = false',
     'R.projectIsland.update = R._piUpdate; R.projectIsland.group.visible = R._piVis ?? true',
   ],
+  'pi update only': [
+    'R._piU = R.projectIsland.update; R.projectIsland.update = () => {}',
+    'R.projectIsland.update = R._piU; R.projectIsland.group.visible = true',
+  ],
+  'pi draw only': [
+    'R._piU = R._piU ?? R.projectIsland.update; R.projectIsland.update = function (...a) { R._piU.apply(this, a); R.projectIsland.group.visible = false; }',
+    'R.projectIsland.update = R._piU; R.projectIsland.group.visible = true',
+  ],
+  'pi sky update': [
+    'R._piSkyU = R.projectIsland.sky.update; R.projectIsland.sky.update = () => {}',
+    'R.projectIsland.sky.update = R._piSkyU',
+  ],
+  'island water': [
+    'R._iwVis = R.islandWater.mesh.visible; R.islandWater.mesh.visible = false',
+    'R.islandWater.mesh.visible = R._iwVis ?? true',
+  ],
   'sky background': ['R._bgNode = R.scene.backgroundNode; R.scene.backgroundNode = null', 'R.scene.backgroundNode = R._bgNode'],
   ...Object.fromEntries(['terrain', 'vegetation', 'canopy', 'village', 'lighthouse', 'river', 'rockkit', 'birds', 'spray'].map((name) => [
     `pi ${name}`,
