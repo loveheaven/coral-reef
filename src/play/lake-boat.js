@@ -78,9 +78,10 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       const f = forwardOf(yaw);
       const [slx, slz] = toLocal(pos.x - f.x * 1.9, pos.z - f.z * 1.9);
       const gx = toGridX(slx), gz = toGridZ(slz);
-      const boost = Math.min(1, Math.abs(speed) / 3.4);
-      const steps = wakeStern ? Math.min(6, Math.max(1, Math.ceil(Math.hypot(gx - wakeStern[0], gz - wakeStern[1]) / 0.6))) : 0;
-      const rFoam = 0.62 / cell, rAir = 0.95 / cell;
+      const boost = Math.min(1.25, Math.abs(speed) / 5.5);
+      const steps = wakeStern ? Math.min(8, Math.max(1, Math.ceil(Math.hypot(gx - wakeStern[0], gz - wakeStern[1]) / 0.6))) : 0;
+      const rFoam = (0.55 + 0.04 * Math.min(8, Math.abs(speed))) / cell;
+      const rAir = (0.85 + 0.05 * Math.min(8, Math.abs(speed))) / cell;
       for (let s = 0; s <= steps; s++) {
         const t = steps > 0 ? s / steps : 1;
         const ix = wakeStern ? wakeStern[0] + (gx - wakeStern[0]) * t : gx;
@@ -266,15 +267,25 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     currentSwimmer = swimmer;
     const inp = swimmer.input || { forward: 0, strafe: 0, boost: false };
     if (riding) {
-      const throttleTarget = inp.forward;
-      throttle = damp(throttle, throttleTarget, 3.2, dt);
-      const maxSpeed = inp.boost ? 5.4 : 3.7;
-      const target = throttle >= 0 ? throttle * maxSpeed : throttle * 1.25;
-      speed += (target - speed) * (1 - Math.exp(-1.9 * dt));
-      speed *= Math.exp(-0.35 * dt);
-      if (Math.abs(speed) < 0.01) speed = 0;
-      const turn = -inp.strafe * (0.5 + 0.16 * Math.min(Math.abs(speed), 4.5)) * Math.sign(speed || 1);
+      // sierra-water runabout tuning: idle lever 0.52 cruises ~6 m/s, full throttle ~11.1 m/s (Shift ~12.5)
+      const sp0 = Math.abs(speed);
+      const [clx0, clz0] = toLocal(pos.x, pos.z);
+      const fwdIn = inp.forward;
+      const lever = fwdIn < 0 ? 0 : 0.52 + 0.48 * fwdIn;
+      throttle = damp(throttle, lever, fwdIn < 0 ? 4.2 : 2.55, dt);
+      let target = fwdIn < -0.1 ? -1.6 * Math.min(1, -fwdIn) : 0.11 + 11.03 * Math.pow(throttle, 0.96);
+      if (inp.boost && target > 0) target *= 1.12;
+      // ease off when the bow is running at the bank
+      const ahead = 4.6 + 1.7 * sp0;
+      const alx = clx0 - Math.sin(yaw) * ahead, alz = clz0 - Math.cos(yaw) * ahead;
+      const assist = Math.min(1, Math.max(0, (lakeR(alx, alz) - 0.78) / 0.18));
+      const shallowAhead = hf.height(alx, alz) > LEVEL - 0.55 ? 1 : 0;
+      if (target > 0) target *= 1 - 0.55 * Math.max(assist, shallowAhead);
+      const helm = Math.max(0.32, 0.37 + 0.58 * Math.min(1, sp0 / 2.5) - 0.023 * sp0);
+      const turn = -inp.strafe * helm * Math.min(1, sp0 / 0.6) * Math.sign(speed || 1);
       yaw += turn * dt;
+      speed += THREE.MathUtils.clamp((target - speed) * 1.33 - 0.39 * speed * turn * turn, -4.6, 3.6) * dt;
+      if (Math.abs(speed) < 0.01) speed = 0;
       const f = forwardOf(yaw);
       const nx = pos.x + f.x * speed * dt;
       const nz = pos.z + f.z * speed * dt;
