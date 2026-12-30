@@ -49,7 +49,7 @@ export function coralHeights(colonies) {
  */
 export function createSwimmer({
   camera, element, colonies, coralTop = coralHeights(colonies),
-  islandGround = () => -Infinity, islandWaterLevel = null,
+  islandGround = () => -Infinity, islandWaterLevel = null, waterBottom = () => -Infinity,
 }) {
   const groundAt = islandGround;
   const waterAt = islandWaterLevel || ((x, z, time) => waveHeight(x, z, time));
@@ -427,9 +427,14 @@ export function createSwimmer({
     // ---------- the edges of the world ----------
     if (position.y < wy - 0.02) {
       const islandFloor = Number.isFinite(ground) ? ground + 0.65 : -Infinity;
-      const floor = Math.max(seabed(position.x, position.z) + 0.65, coralTop(position.x, position.z) + 0.36, islandFloor);
+      // a raised inland water body (the island lake) has its own bed: stop at the lake bottom instead of
+      // falling through to the ocean floor under the island
+      const bed = waterBottom(position.x, position.z);
+      const bottomFloor = Number.isFinite(bed) ? bed + 0.55 : -Infinity;
+      const floor = Math.max(seabed(position.x, position.z) + 0.65, coralTop(position.x, position.z) + 0.36, islandFloor, bottomFloor);
       if (position.y < floor) {
-        position.y = damp(position.y, Math.min(floor, Math.max(-0.6, islandFloor)), 7, dt);
+        const stop = Math.min(floor, Math.max(-0.6, Math.max(islandFloor, bottomFloor)));
+        position.y = damp(position.y, stop, 7, dt);
         if (velocity.y < 0) velocity.y *= Math.exp(-8 * dt);
       }
       if (position.y < -14) { position.y = -14; velocity.y = Math.max(0, velocity.y); }
