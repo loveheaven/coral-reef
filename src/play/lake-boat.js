@@ -3,10 +3,9 @@
 // F teleports Sasha to the river mouth at the lake entrance (Shift+F: the island spawn beach).
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { uv, texture, vec2, float, smoothstep, vec4, vec3, mix } from 'three/tsl';
 import { LAKE, SPAWN } from '../island/world/layout.ts';
 import { ISLAND_PLACEMENT } from '../island/world/placement.ts';
-import { laceTex } from '../island/water/surf.ts';
+import { WAKE_FIELD, wakeFoamTex } from '../island/water/River.ts';
 
 const CX = LAKE.p[0], CZ = LAKE.p[1], RX = LAKE.rx, RZ = LAKE.rz, LEVEL = LAKE.level;
 // moored at the east outlet mouth, where the river that runs down to the sea enters the lake
@@ -39,75 +38,92 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
   group.add(boatModel);
   scene.add(group);
 
-  // ---- foam wake: a ribbon left behind the stern, widening and fading over ~4.6 s
-  const WAKE_MAX = 34, WAKE_AGE = 4.6;
-  const wpos = new Float32Array(WAKE_MAX * 2 * 3);
-  const wuv = new Float32Array(WAKE_MAX * 2 * 2);
-  const widx = [];
-  for (let i = 0; i < WAKE_MAX - 1; i++) {
-    const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-    widx.push(a, c, b, b, c, d);
-  }
-  const wakeGeo = new THREE.BufferGeometry();
-  wakeGeo.setAttribute('position', new THREE.BufferAttribute(wpos, 3));
-  wakeGeo.setAttribute('uv', new THREE.BufferAttribute(wuv, 2));
-  wakeGeo.setIndex(widx);
-  const wakeMat = new THREE.MeshBasicNodeMaterial();
-  wakeMat.transparent = true;
-  wakeMat.depthWrite = false;
-  wakeMat.fog = false;
-  wakeMat.side = THREE.DoubleSide;
-  const wU = uv();
-  const laceA = texture(laceTex, vec2(wU.x.mul(2.6), wU.y.mul(12.0))).a;
-  const laceB = texture(laceTex, vec2(wU.x.mul(6.0), wU.y.mul(22.0))).a;
-  const lace = laceA.mul(0.65).add(laceB.mul(0.35));
-  const across = smoothstep(0.0, 0.3, wU.x).mul(float(1).sub(smoothstep(0.7, 1.0, wU.x)));
-  const fade = float(1).sub(smoothstep(0.05, 0.95, wU.y));
-  const detail = mix(float(0.16), float(0.86), smoothstep(0.15, 0.8, lace));
-  const wAlpha = across.mul(fade).mul(detail).mul(0.62);
-  wakeMat.colorNode = vec4(vec3(0.82, 0.9, 0.93), wAlpha);
-  const wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
-  wakeMesh.frustumCulled = false;
-  wakeMesh.renderOrder = 11.04;
-  wakeMesh.name = 'lake-wake';
-  wakeMesh.visible = false;
-  scene.add(wakeMesh);
-  const wakePts = [];
+  // ---- wake foam field: a small CPU foam/air simulation over the lake (island-local grid), sampled by the lake
+  // water shader so the trail is lit, refracted and broken up like the rest of the lake surface (no overlay ribbon)
+  const { nx: WNX, nz: WNZ, x0: WX0, z0: WZ0, sx: WSX, sz: WSZ } = WAKE_FIELD;
+  const wFoam = new Float32Array(WNX * WNZ);
+  const wAir = new Float32Array(WNX * WNZ);
+  const wFoam2 = new Float32Array(WNX * WNZ);
+  const wAir2 = new Float32Array(WNX * WNZ);
+  const wakeBytes = wakeFoamTex.image.data;
+  let wakeActive = false;
+  let wakeStern = null;
+  const toGridX = (lx) => ((lx - WX0) / WSX) * WNX - 0.5;
+  const toGridZ = (lz) => ((lz - WZ0) / WSZ) * WNZ - 0.5;
+  const stamp = (field, gx, gz, radius, amount, dt) => {
+    const i0 = Math.max(1, Math.floor(gx - radius)), i1 = Math.min(WNX - 2, Math.ceil(gx + radius));
+    const j0 = Math.max(1, Math.floor(gz - radius)), j1 = Math.min(WNZ - 2, Math.ceil(gz + radius));
+    const r2 = radius * radius;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = i - gx, dz = j - gz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= r2) continue;
+        const f = 1 - d2 / r2;
+        const k = j * WNX + i;
+        field[k] = Math.min(1, field[k] + amount * f * f * dt);
+      }
+    }
+  };
+  const clearWake = () => {
+    wFoam.fill(0); wAir.fill(0); wFoam2.fill(0); wAir2.fill(0);
+    wakeBytes.fill(0);
+    wakeFoamTex.needsUpdate = true;
+    wakeStern = null; wakeActive = false;
+  };
   const updateWake = (dt) => {
-    for (const p of wakePts) p.age += dt;
-    while (wakePts.length && wakePts[wakePts.length - 1].age > WAKE_AGE) wakePts.pop();
-    if (riding && Math.abs(speed) > 0.45) {
+    dt = Math.max(0, Math.min(dt, 0.05));
+    const cell = WSX / WNX; // metres per cell
+    if (riding && Math.abs(speed) > 0.35 && dt > 0) {
       const f = forwardOf(yaw);
-      const sx = pos.x - f.x * 1.95, sz = pos.z - f.z * 1.95;
-      const last = wakePts[0];
-      if (!last || Math.hypot(sx - last.x, sz - last.z) > 0.45) wakePts.unshift({ x: sx, z: sz, age: 0 });
+      const [slx, slz] = toLocal(pos.x - f.x * 1.9, pos.z - f.z * 1.9);
+      const gx = toGridX(slx), gz = toGridZ(slz);
+      const boost = Math.min(1, Math.abs(speed) / 3.4);
+      const steps = wakeStern ? Math.min(6, Math.max(1, Math.ceil(Math.hypot(gx - wakeStern[0], gz - wakeStern[1]) / 0.6))) : 0;
+      const rFoam = 0.62 / cell, rAir = 0.95 / cell;
+      for (let s = 0; s <= steps; s++) {
+        const t = steps > 0 ? s / steps : 1;
+        const ix = wakeStern ? wakeStern[0] + (gx - wakeStern[0]) * t : gx;
+        const iz = wakeStern ? wakeStern[1] + (gz - wakeStern[1]) * t : gz;
+        stamp(wFoam, ix, iz, rFoam, 8.0 * boost, dt / (steps + 1));
+        stamp(wAir, ix, iz, rAir, 5.0 * boost, dt / (steps + 1));
+      }
+      // the two bow shoulders where the hull splits the water
+      if (boost > 0.35) {
+        const bx = pos.x + f.x * 1.5, bz = pos.z + f.z * 1.5;
+        const sideX = f.z, sideZ = -f.x;
+        for (const s of [-1, 1]) {
+          const [blx, blz] = toLocal(bx + sideX * 0.8 * s, bz + sideZ * 0.8 * s);
+          stamp(wFoam, toGridX(blx), toGridZ(blz), 0.42 / cell, 2.2 * boost, dt);
+        }
+      }
+      wakeStern = [gx, gz];
+      wakeActive = true;
+    } else {
+      wakeStern = null;
     }
-    while (wakePts.length > WAKE_MAX) wakePts.pop();
-    const n = wakePts.length;
-    if (n < 2) { wakeMesh.visible = false; return; }
-    wakeMesh.visible = true;
-    for (let i = 0; i < n; i++) {
-      const p = wakePts[i];
-      const q = wakePts[Math.min(i + 1, n - 1)];
-      const pp = wakePts[Math.max(i - 1, 0)];
-      let tx = pp.x - q.x, tz = pp.z - q.z;
-      if (i === 0) { tx = p.x - q.x; tz = p.z - q.z; }
-      else if (i === n - 1) { tx = p.x - pp.x; tz = p.z - pp.z; }
-      const l = Math.hypot(tx, tz) || 1;
-      const nx = -tz / l, nz = tx / l;
-      const ageF = Math.min(1, p.age / WAKE_AGE);
-      const half = 0.22 + 0.95 * ageF;
-      const y = LEVEL + 0.035;
-      const b = i * 6;
-      wpos[b] = p.x + nx * half; wpos[b + 1] = y; wpos[b + 2] = p.z + nz * half;
-      wpos[b + 3] = p.x - nx * half; wpos[b + 4] = y; wpos[b + 5] = p.z - nz * half;
-      const u = i * 4;
-      wuv[u] = 0; wuv[u + 1] = ageF;
-      wuv[u + 2] = 1; wuv[u + 3] = ageF;
+    if (!wakeActive) return;
+    // diffuse (foam spreads outward as it ages) and decay
+    const kDiff = Math.min(0.11, dt * 1.4), decayF = Math.exp(-dt / 3.6), decayA = Math.exp(-dt / 4.8);
+    let any = false;
+    for (let j = 1; j < WNZ - 1; j++) {
+      for (let i = 1; i < WNX - 1; i++) {
+        const idx = j * WNX + i;
+        const a = wFoam[idx], b = wAir[idx];
+        const fa = (a + kDiff * (wFoam[idx - 1] + wFoam[idx + 1] + wFoam[idx - WNX] + wFoam[idx + WNX] - 4 * a)) * decayF;
+        const ab = (b + kDiff * (wAir[idx - 1] + wAir[idx + 1] + wAir[idx - WNX] + wAir[idx + WNX] - 4 * b)) * decayA;
+        wFoam2[idx] = fa > 0.0008 ? fa : 0;
+        wAir2[idx] = ab > 0.0008 ? ab : 0;
+        if (wFoam2[idx] > 0 || wAir2[idx] > 0) any = true;
+      }
     }
-    wakeGeo.attributes.position.needsUpdate = true;
-    wakeGeo.attributes.uv.needsUpdate = true;
-    wakeGeo.setDrawRange(0, (n - 1) * 6);
+    wFoam.set(wFoam2); wAir.set(wAir2);
+    for (let i = 0; i < WNX * WNZ; i++) {
+      wakeBytes[i * 2] = Math.min(255, Math.round(wFoam[i] * 255));
+      wakeBytes[i * 2 + 1] = Math.min(255, Math.round(wAir[i] * 255));
+    }
+    wakeFoamTex.needsUpdate = true;
+    if (!any && !riding) wakeActive = false;
   };
 
   const moorW = toWorld(MOOR.x, MOOR.z);
@@ -174,8 +190,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
   };
   const teleportTo = (sw, lx, lz, lookWx, lookWz) => {
     stopRiding(sw);
-    wakePts.length = 0;
-    wakeMesh.visible = false;
+    clearWake();
     const h = hf.height(lx, lz);
     const wx = ISLAND_PLACEMENT.x - lx, wz = ISLAND_PLACEMENT.z - lz;
     const wy = (Number.isFinite(h) ? h : 0) + 1.65;
@@ -320,5 +335,6 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
   return {
     group, update, seat: { x: -0.274, y: 0.267, z: -0.36 },
     get riding() { return riding; }, position: pos, get yaw() { return yaw; }, get speed() { return speed; }, moor: MOOR,
+    get wake() { return { active: wakeActive, data: wakeBytes }; },
   };
 }
