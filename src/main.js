@@ -38,6 +38,7 @@ import { createIslandWater } from './world/island-water.js';
 import { islandGroundAt, islandDeckAt, islandSandAt } from './world/island.js';
 import { toIslandLocal } from './island/world/placement.ts';
 import { LAKE } from './island/world/layout.ts';
+import { lakeMirrorRT, lakeMirrorU } from './island/water/River.ts';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
 const loader = document.getElementById('loader');
@@ -413,6 +414,55 @@ async function main() {
     post.render();
   }
 
+  // lake planar reflection: render the scene from the camera reflected across the lake surface into lakeMirrorRT
+  const mirrorCam = new THREE.PerspectiveCamera();
+  const mirrorVP = new THREE.Matrix4();
+  const mirrorFwd = new THREE.Vector3();
+  const mirrorUp = new THREE.Vector3();
+  const mirrorSize = new THREE.Vector2();
+  const renderMirrorPass = () => {
+    const cam = camera;
+    const [lcx, lcz] = toIslandLocal(cam.position.x, cam.position.z);
+    const u = (lcx - LAKE.p[0]) / LAKE.rx, v = (lcz - LAKE.p[1]) / LAKE.rz;
+    const lakeD = Math.max(0, (Math.hypot(u, v) - 1) * Math.min(LAKE.rx, LAKE.rz));
+    const on = cam.position.y > LAKE.level - 1 && cam.position.y > -1.6 && lakeD < 90 && projectIsland.river.group.visible;
+    lakeMirrorU.on.value = on ? 1 : 0;
+    if (!on) return;
+    const sz = renderer.getDrawingBufferSize(mirrorSize);
+    const mw = Math.max(192, Math.floor(sz.x * 0.5)), mh = Math.max(108, Math.floor(sz.y * 0.5));
+    if (lakeMirrorRT.width !== mw || lakeMirrorRT.height !== mh) lakeMirrorRT.setSize(mw, mh);
+    cam.getWorldDirection(mirrorFwd);
+    mirrorUp.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    mirrorCam.position.set(cam.position.x, 2 * LAKE.level - cam.position.y, cam.position.z);
+    mirrorCam.up.set(mirrorUp.x, -mirrorUp.y, mirrorUp.z);
+    mirrorCam.lookAt(
+      mirrorCam.position.x + mirrorFwd.x,
+      mirrorCam.position.y - mirrorFwd.y,
+      mirrorCam.position.z + mirrorFwd.z,
+    );
+    mirrorCam.fov = cam.fov;
+    mirrorCam.aspect = cam.aspect;
+    mirrorCam.near = cam.near;
+    mirrorCam.far = cam.far;
+    mirrorCam.updateProjectionMatrix();
+    mirrorCam.updateMatrixWorld(true);
+    mirrorCam.matrixWorldInverse.copy(mirrorCam.matrixWorld).invert();
+    mirrorVP.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
+    lakeMirrorU.viewProj.value.copy(mirrorVP);
+    // hide the water surfaces while rendering the reflection
+    const hidden = [projectIsland.river.group, islandWater.mesh, surface.mesh];
+    const saved = hidden.map((o) => o.visible);
+    for (const o of hidden) o.visible = false;
+    const prevRT = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = true;
+    renderer.setRenderTarget(lakeMirrorRT);
+    renderer.render(scene, mirrorCam);
+    renderer.setRenderTarget(prevRT);
+    renderer.autoClear = prevAutoClear;
+    hidden.forEach((o, i) => { o.visible = saved[i]; });
+  };
+
   const tick = (dt, realDt = dt) => {
     world.time += dt;
     uniforms.time.value = world.time;
@@ -500,6 +550,7 @@ async function main() {
       caustics.render(renderer, world.time);
       causticStamp = world.time;
     }
+    renderMirrorPass();
     post.render();
   };
 
@@ -533,6 +584,7 @@ async function main() {
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
     projectIsland, islandWater, timeState, weatherState, overviewState, islandGround, sandAt, lakeBoat, LAKE,
     freeze() { world.frozen = true; },
+    renderMirrorPass,
     advance(dt) { tick(dt); },
     setView(position, target) {
       swimmer.setPose(position, target);

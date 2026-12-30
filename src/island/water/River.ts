@@ -46,6 +46,16 @@ wakeFoamTex.wrapS = THREE.ClampToEdgeWrapping;
 wakeFoamTex.wrapT = THREE.ClampToEdgeWrapping;
 wakeFoamTex.generateMipmaps = false;
 wakeFoamTex.needsUpdate = true;
+
+/** planar mirror for the lake: main.js renders the scene from the water-reflected camera into this target near the lake */
+export const lakeMirrorRT = new THREE.RenderTarget(512, 288, { type: THREE.HalfFloatType });
+lakeMirrorRT.texture.minFilter = THREE.LinearFilter;
+lakeMirrorRT.texture.magFilter = THREE.LinearFilter;
+lakeMirrorRT.texture.wrapS = THREE.ClampToEdgeWrapping;
+lakeMirrorRT.texture.wrapT = THREE.ClampToEdgeWrapping;
+lakeMirrorRT.texture.generateMipmaps = false;
+// flip=1: TSL flips render-target sampling on WebGL (and not on WebGPU), so this v keeps the image upright on both
+export const lakeMirrorU = { on: uniform(0), viewProj: uniform(new THREE.Matrix4()), flip: uniform(1) };
 (window as unknown as { __fallsDbg?: unknown }).__fallsDbg = poolDbg;
 
 /**
@@ -522,26 +532,19 @@ export class River {
     const bed = behind.mul(T).mul(vec3(0.93, 1.0, 0.98)).mul(mix(float(0.82), float(1), cloud));
     const depthK = smoothstep(0.2, 4.2, depth);
     const jade = mix(vec3(0.018, 0.085, 0.092), vec3(0.003, 0.024, 0.034), depthK).mul(mix(float(0.78), float(1), cloud));
-    // reflection: reflected ray meets the lake shoreline ellipse -> screen sample; fall back to the sky
+    // reflection: proper planar mirror — main.js renders the scene from the camera reflected across the lake plane into
+    // lakeMirrorRT; sample it at this fragment's mirrored screen position, with the wave normal nudging the lookup so
+    // the reflection ripples. Fall back to the sky when the mirror target is not being rendered.
     const R = reflect(V.negate(), N0);
-    const ox = p.x.sub(LAKE.p[0]), oz = p.z.sub(LAKE.p[1]);
-    const rxU = float(LAKE.rx), rzU = float(LAKE.rz);
-    const A = R.x.div(rxU).pow(2).add(R.z.div(rzU).pow(2));
-    const B = ox.div(rxU).pow(2).mul(R.x).add(oz.div(rzU).pow(2).mul(R.z)).mul(2);
-    const Cc = ox.div(rxU).pow(2).add(oz.div(rzU).pow(2)).sub(1);
-    const disc = max(B.mul(B).sub(A.mul(Cc).mul(4)), 0);
-    const tH = disc.sqrt().sub(B).div(A.mul(2).max(1e-5));
-    const Hhit = p.add(R.mul(max(tH, 0)));
-    const Hw = vec3(Hhit.x.negate().add(ISLAND_PLACEMENT.x), Hhit.y, Hhit.z.negate().add(ISLAND_PLACEMENT.z));
-    const vH = cameraViewMatrix.mul(vec4(Hw, 1)).xyz;
-    const uvH0 = getScreenPosition(vH, cameraProjectionMatrix);
-    const uvH = vec2(uvH0.x, mix(float(1).sub(uvH0.y), uvH0.y, poolDbg.flip));
-    const onScreen = smoothstep(0, 0.06, uvH.x).mul(smoothstep(1, 0.94, uvH.x)).mul(smoothstep(0, 0.06, uvH.y)).mul(smoothstep(1, 0.94, uvH.y));
-    const dH = vH.z.negate();
-    const clear = smoothstep(dH.sub(5), dH.sub(2), sceneViewDepth(uvH));
-    const wMirror = select(R.y.greaterThan(0.005).and(dH.greaterThan(0.5)), onScreen.mul(clear), float(0));
     const skyRefl = skyColor(normalize(vec3(R.x.negate(), max(R.y, 0.03), R.z.negate()))).mul(0.92);
-    const mirror: N = mix(skyRefl, viewportSharedTexture(uvH).rgb.mul(0.94), wMirror.mul(poolDbg.mirror));
+    const mClip = lakeMirrorU.viewProj.mul(vec4(wp, 1));
+    const mNdc = mClip.xy.div(mClip.w.max(1e-4));
+    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.03), N0.z.negate().mul(0.03)));
+    const mUv = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
+    const mOn = smoothstep(0.0, 0.06, mUv.x).mul(smoothstep(1.0, 0.94, mUv.x))
+      .mul(smoothstep(0.0, 0.06, mUv.y)).mul(smoothstep(1.0, 0.94, mUv.y))
+      .mul(select(mClip.w.greaterThan(0.01), float(1), float(0)));
+    const mirror: N = mix(skyRefl, texture(lakeMirrorRT.texture, mUv).rgb.mul(0.94), mOn.mul(lakeMirrorU.on));
     // shoreline lace foam
     const fA = texture(laceTex, q.div(2.3).add(vec2(t.mul(0.045), t.mul(0.03))));
     const fB = texture(laceTex, q.div(0.95).add(vec2(t.mul(-0.08), t.mul(0.06))));
