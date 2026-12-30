@@ -87,6 +87,27 @@ const toggles = {
   particles: ['R.particles.sprite.visible = false; R.scene.getObjectByName("snow").visible = false', 'R.particles.sprite.visible = true; R.scene.getObjectByName("snow").visible = true'],
   surface: ['R.surface.mesh.visible = false', 'R.surface.mesh.visible = true'],
   island: ['R.island.group.visible = false', 'R.island.group.visible = true'],
+  'project island': [
+    'R._piUpdate = R.projectIsland.update; R.projectIsland.update = () => {}; R._piVis = R.projectIsland.group.visible; R.projectIsland.group.visible = false',
+    'R.projectIsland.update = R._piUpdate; R.projectIsland.group.visible = R._piVis ?? true',
+  ],
+  'sky background': ['R._bgNode = R.scene.backgroundNode; R.scene.backgroundNode = null', 'R.scene.backgroundNode = R._bgNode'],
+  'glb fauna': [
+    'R._gf = R.scene.getObjectByName("glb-fauna"); R._gfVis = R._gf?.visible; if (R._gf) R._gf.visible = false',
+    'if (R._gf) R._gf.visible = R._gfVis ?? true',
+  ],
+  'glb people': [
+    'R._gp = R.scene.getObjectByName("glb-people"); R._gpVis = R._gp?.visible; if (R._gp) R._gp.visible = false',
+    'if (R._gp) R._gp.visible = R._gpVis ?? true',
+  ],
+  'glb palms': [
+    'R._gpalms = R.scene.getObjectByName("glb-palms"); R._gpalmsVis = R._gpalms?.visible; if (R._gpalms) R._gpalms.visible = false',
+    'if (R._gpalms) R._gpalms.visible = R._gpalmsVis ?? true',
+  ],
+  'glb crabs': [
+    'R._gc = R.scene.getObjectByName("glb-crabs"); R._gcVis = R._gc?.visible; if (R._gc) R._gc.visible = false',
+    'if (R._gc) R._gc.visible = R._gcVis ?? true',
+  ],
   seabed: ['R.scene.getObjectByName("seabed").visible = false', 'R.scene.getObjectByName("seabed").visible = true'],
   'sunbeams': ['R.post.beamStrength.value = 0; R._bs = Object.getOwnPropertyDescriptor(R.post.beamStrength, "value"); Object.defineProperty(R.post.beamStrength, "value", { get: () => 0, set: () => {}, configurable: true })', 'delete R.post.beamStrength.value; R.post.beamStrength.value = 1'],
   turtle: ['R.turtle.root.visible = false', 'R.turtle.root.visible = true'],
