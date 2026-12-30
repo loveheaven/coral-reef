@@ -25,25 +25,44 @@ await page.waitForFunction(() => document.body.classList.contains('ready'), null
 await page.evaluate((c) => { window.__worldTaste.setCamera(c); window.__reef.swimmer.release(); }, cam);
 await page.waitForTimeout(1500);
 
-// GPU-bound cost of a frame: step the world by hand and wait for the GPU to finish each one
-const cost = (frames = 120) => page.evaluate(async (frames) => {
-  const R = window.__reef;
-  const was = R.world.frozen;
-  R.freeze();
-  const queue = R.renderer.backend.device.queue;
-  for (let i = 0; i < 20; i++) R.advance(1 / 60);
-  await queue.onSubmittedWorkDone();
-  const times = [];
-  for (let i = 0; i < frames; i++) {
-    const t = performance.now();
-    R.advance(1 / 60);
-    await queue.onSubmittedWorkDone();
-    times.push(performance.now() - t);
-  }
-  R.world.frozen = was;
-  times.sort((a, b) => a - b);
-  return +times[times.length >> 1].toFixed(2);
-}, frames);
+// Cost of a frame. Default: step the world by hand and wait for the GPU to finish each one.
+// --raf: the real animation loop under REEF_UNCAPPED=1, median rAF interval (wall clock, what the player feels).
+const useRaf = argv.includes('--raf');
+const cost = useRaf
+  ? (frames = 90) => page.evaluate(async (frames) => {
+      const R = window.__reef;
+      const raf = () => new Promise((f) => requestAnimationFrame(f));
+      R.world.frozen = false;
+      for (let i = 0; i < 10; i++) await raf();
+      const times = [];
+      let last = performance.now();
+      for (let i = 0; i < frames; i++) {
+        await raf();
+        const now = performance.now();
+        times.push(now - last);
+        last = now;
+      }
+      times.sort((a, b) => a - b);
+      return +times[times.length >> 1].toFixed(2);
+    }, frames)
+  : (frames = 120) => page.evaluate(async (frames) => {
+      const R = window.__reef;
+      const was = R.world.frozen;
+      R.freeze();
+      const queue = R.renderer.backend.device.queue;
+      for (let i = 0; i < 20; i++) R.advance(1 / 60);
+      await queue.onSubmittedWorkDone();
+      const times = [];
+      for (let i = 0; i < frames; i++) {
+        const t = performance.now();
+        R.advance(1 / 60);
+        await queue.onSubmittedWorkDone();
+        times.push(performance.now() - t);
+      }
+      R.world.frozen = was;
+      times.sort((a, b) => a - b);
+      return +times[times.length >> 1].toFixed(2);
+    }, frames);
 
 // ---------- CPU ----------
 const cpu = await page.evaluate(() => new Promise((resolve) => {
