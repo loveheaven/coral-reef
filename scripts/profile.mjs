@@ -10,6 +10,9 @@ const opt = (name, fallback) => {
 };
 const [width, height] = String(opt('size', '1920x1080')).split('x').map(Number);
 const cam = opt('cam', 'hero');
+const rounds = Math.max(1, Number(opt('rounds', 1)));
+const onlyArg = opt('only', null);
+const only = onlyArg ? new Set(String(onlyArg).split(',').map((s) => s.trim().toLowerCase())) : null;
 
 const remoteUrl = opt('url', null);
 const { url } = remoteUrl ? { url: String(remoteUrl) } : await serve({ built: argv.includes('--built') });
@@ -94,8 +97,10 @@ const cpu = await page.evaluate(() => new Promise((resolve) => {
 console.log('[profile] CPU ms per frame', JSON.stringify(cpu));
 
 // ---------- the picture, one part off at a time ----------
-const base = await cost();
-console.log(`[profile] everything on: ${base} ms a frame (median, GPU finished)`);
+const frames = useRaf ? Number(opt('frames', 90)) : 120;
+const measure = () => cost(frames);
+const showBase = await measure();
+console.log(`[profile] everything on: ${showBase} ms a frame (${useRaf ? 'median rAF interval, wall clock' : 'median, GPU finished'})`);
 const toggles = {
   schools: ['R.schools.group.visible = false; R._u = R.schools.update; R.schools.update = () => {}', 'R.schools.group.visible = true; R.schools.update = R._u'],
   'schools drawn (compute kept)': ['R.schools.group.traverse((o) => { if (o.isMesh) o.count = 0; })', 'R.schools.group.traverse((o) => { if (o.isMesh) o.count = o.instanceMatrix.count; })'],
@@ -155,10 +160,28 @@ const toggles = {
   turtle: ['R.turtle.root.visible = false', 'R.turtle.root.visible = true'],
   anemones: ['R.anemones.mesh.visible = false', 'R.anemones.mesh.visible = true'],
 };
-for (const [name, [off, on]] of Object.entries(toggles)) {
-  await page.evaluate((code) => { const R = window.__reef; eval(code); }, off);
-  const f = await cost();
-  await page.evaluate((code) => { const R = window.__reef; eval(code); }, on);
-  console.log(`[profile] without ${name.padEnd(30)} ${f} ms, saves ${(base - f).toFixed(2)} ms`);
+const selected = Object.entries(toggles).filter(([name]) => !only || only.has(name.toLowerCase()));
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+const samples = new Map(selected.map(([name]) => [name, []]));
+for (let r = 0; r < rounds; r++) {
+  const b0 = await measure();
+  const row = [];
+  for (const [name, [off, on]] of selected) {
+    await page.evaluate((code) => { const R = window.__reef; eval(code); }, off);
+    const f = await measure();
+    await page.evaluate((code) => { const R = window.__reef; eval(code); }, on);
+    row.push([name, f]);
+  }
+  const b1 = await measure();
+  const base = (b0 + b1) / 2;
+  if (rounds > 1) console.log(`[profile] round ${r + 1}/${rounds} base ${base.toFixed(2)} ms`);
+  for (const [name, f] of row) samples.get(name).push({ f, base });
+}
+for (const [name] of selected) {
+  const s = samples.get(name);
+  const f = median(s.map((x) => x.f));
+  const saves = median(s.map((x) => x.base - x.f));
+  const base = f + saves;
+  console.log(`[profile] without ${name.padEnd(30)} ${f} ms, saves ${saves.toFixed(2)} ms`);
 }
 await bye(0);
