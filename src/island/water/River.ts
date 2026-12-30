@@ -142,6 +142,7 @@ export class River {
     this.waterMats.push({ m, env: 0.22 });
     m.transparent = true;
     m.depthWrite = true;
+    m.side = THREE.DoubleSide;
     const wp = positionWorld;
     const p = islandPoint(wp);
     const camL = islandCamera();
@@ -222,6 +223,7 @@ export class River {
     this.waterMats.push({ m, env: 0 });
     m.transparent = true;
     m.depthWrite = true;
+    m.side = THREE.DoubleSide;
     const wp = positionWorld;
     const q = islandXZ(wp.xz);
     const p = islandPoint(wp);
@@ -452,6 +454,7 @@ export class River {
     this.waterMats.push({ m, env: 0 });
     m.transparent = true;
     m.depthWrite = true;
+    m.side = THREE.DoubleSide;
     const wp = positionWorld;
     const p = islandPoint(wp);
     const q = islandXZ(wp.xz);
