@@ -11,12 +11,15 @@ const opt = (name, fallback) => {
 const [width, height] = String(opt('size', '1920x1080')).split('x').map(Number);
 const cam = opt('cam', 'hero');
 
-const { url } = await serve({ built: argv.includes('--built') });
-const { page } = await launch({ width, height, timeout: 420000 });
+const remoteUrl = opt('url', null);
+const { url } = remoteUrl ? { url: String(remoteUrl) } : await serve({ built: argv.includes('--built') });
+const { page } = await launch({ width, height, timeout: 420000, ignoreHTTPSErrors: !!remoteUrl });
 page.on('pageerror', (e) => console.log('pageerror', e.message));
 const query = new URLSearchParams('hud=0');
 argv.forEach((a, i) => { if (a === '--query') { const [k, v = '1'] = argv[i + 1].split('='); query.set(k, v); } });
-await page.goto(`${url}?${query}`, { waitUntil: 'load' });
+const target = new URL(url);
+for (const [k, v] of query) target.searchParams.set(k, v);
+await page.goto(target.href, { waitUntil: 'load' });
 await assertGpu(page);
 await page.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 90000 });
 await page.evaluate((c) => { window.__worldTaste.setCamera(c); window.__reef.swimmer.release(); }, cam);

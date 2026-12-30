@@ -117,13 +117,16 @@ function gpuTimer() {
   };
 }
 
-const { url } = await serve({ built: argv.includes('--built'), ...(root ? { root: path.resolve(root) } : {}) });
-const { page } = await launch({ width, height, timeout: 600000 });
+const remoteUrl = opt('url', null);
+const { url } = remoteUrl ? { url: String(remoteUrl) } : await serve({ built: !!opt('built', false), ...(root ? { root: path.resolve(root) } : {}) });
+const { page } = await launch({ width, height, timeout: 600000, ignoreHTTPSErrors: !!remoteUrl });
 page.on('pageerror', (e) => console.log('pageerror', e.message));
 await page.addInitScript(gpuTimer);
 const query = new URLSearchParams('hud=0');
 argv.forEach((a, i) => { if (a === '--query') { const [k, v = '1'] = argv[i + 1].split('='); query.set(k, v); } });
-await page.goto(`${url}?${query}`, { waitUntil: 'load' });
+const target = new URL(url);
+for (const [k, v] of query) target.searchParams.set(k, v);
+await page.goto(target.href, { waitUntil: 'load' });
 await assertGpu(page);
 await page.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 120000 });
 const code = opt('eval', null);

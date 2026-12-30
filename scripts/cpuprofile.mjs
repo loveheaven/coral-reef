@@ -12,8 +12,12 @@ const opt = (name, fallback) => {
   return i < 0 ? fallback : argv[i + 1] ?? true;
 };
 const root = opt('root', null);
-const { url } = await serve({ built: argv.includes('--built'), ...(root ? { root: path.resolve(root) } : {}) });
-const { page, context } = await launch({ timeout: 420000 });
+const remoteUrl = opt('url', null);
+const { url: servedUrl } = remoteUrl ? { url: String(remoteUrl) } : await serve({ built: !!opt('built', false), ...(root ? { root: path.resolve(root) } : {}) });
+const target = new URL(servedUrl);
+target.searchParams.set('hud', '0');
+const url = target.href;
+const { page, context } = await launch({ timeout: 420000, ignoreHTTPSErrors: !!remoteUrl });
 page.on('pageerror', (e) => console.log('pageerror', e.message));
 // --load profiles the start-up instead of the frames: everything from the first request to the first picture
 const loading = argv.includes('--load');
@@ -22,7 +26,7 @@ await cdp.send('Profiler.enable');
 await cdp.send('Profiler.setSamplingInterval', { interval: loading ? 500 : 100 });
 const open = async () => {
   const t0 = Date.now();
-  await page.goto(`${url}?hud=0`, { waitUntil: 'load' });
+  await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 90000 });
   return (Date.now() - t0) / 1000;
 };
@@ -37,7 +41,7 @@ if (loading) {
   await cdp.send('Profiler.start');
   console.log(`[load] the profiled load: ${(await open()).toFixed(2)} s`);
 } else {
-  await page.goto(`${url}?hud=0`, { waitUntil: 'load' });
+  await page.goto(url, { waitUntil: 'load' });
   await assertGpu(page);
   await page.waitForFunction(() => document.body.classList.contains('ready'), null, { timeout: 90000 });
   await page.evaluate((c) => { window.__worldTaste.setCamera(c); window.__reef.swimmer.release(); }, opt('cam', 'hero'));
