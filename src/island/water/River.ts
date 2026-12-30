@@ -23,6 +23,7 @@ import { sprayU } from './Spray';
 import { preset } from '../core/quality';
 import { sunLit } from '../core/lighting';
 import { fallsPath } from './fallsPath';
+import { wakePatchU, wakeRT0, wakeRT1 } from './boatWake';
 import { heightLookup } from '../world/Terrain';
 import { HALF_WORLD, WORLD_SIZE, LAKE } from '../world/layout';
 import { ISLAND_PLACEMENT, islandCamera, islandPoint, islandXZ } from '../world/placement';
@@ -496,15 +497,25 @@ export class River {
     const ground = heightAt(q);
     const dx = q.x.sub(LAKE.p[0]).div(LAKE.rx), dz = q.y.sub(LAKE.p[1]).div(LAKE.rz);
     const depth = clamp(float(LAKE.level).sub(ground), 0, 12);
-    // boat wake: foam left on the surface and air entrained below it, from the CPU field in lake-boat.js
-    const wuv = q.sub(vec2(WAKE_FIELD.x0, WAKE_FIELD.z0)).div(vec2(WAKE_FIELD.sx, WAKE_FIELD.sz));
-    const wS = texture(wakeFoamTex, wuv);
-    const wIn = smoothstep(0.0, 0.03, wuv.x).mul(smoothstep(1.0, 0.97, wuv.x))
-      .mul(smoothstep(0.0, 0.03, wuv.y)).mul(smoothstep(1.0, 0.97, wuv.y));
-    const wFoam = wS.x.mul(wIn);
-    const wAir = wS.y.mul(wIn);
-    // B/A hold the wake height-field slopes (local x/z): perturb the water normal with the trailing wave pattern
-    const wSlope = vec2(wS.z.sub(0.5).mul(2.1), wS.w.sub(0.5).mul(2.1)).mul(wIn);
+    // boat wake: GPU wave/foam/air simulation patch around the boat (see boatWake.ts, a port of sierra-water wake.js)
+    const patchUV = q.sub(wakePatchU.origin).mul(wakePatchU.invExtent).add(0.5);
+    const wIn = smoothstep(0.0, 0.02, patchUV.x).mul(smoothstep(1.0, 0.98, patchUV.x))
+      .mul(smoothstep(0.0, 0.02, patchUV.y)).mul(smoothstep(1.0, 0.98, patchUV.y));
+    const wWhich = wakePatchU.which;
+    const wS = mix(texture(wakeRT0.texture, patchUV), texture(wakeRT1.texture, patchUV), wWhich);
+    const wFoam = wS.z.mul(wIn);
+    const wAir = wS.w.mul(wIn);
+    // surface slope from the wake height field (central differences on the sim grid)
+    const we = wakePatchU.texel;
+    const hAt = (off: unknown) => mix(
+      texture(wakeRT0.texture, patchUV.add(off as never)).x,
+      texture(wakeRT1.texture, patchUV.add(off as never)).x,
+      wWhich,
+    );
+    const wSlope = vec2(
+      hAt(vec2(we.x, 0)).sub(hAt(vec2(we.x.negate(), 0))),
+      hAt(vec2(0, we.y)).sub(hAt(vec2(0, we.y.negate()))),
+    ).mul(float(0.5).mul(wakePatchU.invCell)).mul(wIn);
     const lakeMask = Fn(() => {
       Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.30 * 1.30));
       Discard(ground.greaterThan(LAKE.level + 0.03));
