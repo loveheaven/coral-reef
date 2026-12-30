@@ -321,7 +321,9 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
       hasHeading = true;
     }
     if (speed > 0.12) heading = dampAngle(heading, Math.atan2(vel.x, vel.z), state === 'walk' ? 12 : 4.5, dt);
-    holder.rotation.y = heading;
+    // reset the full euler: while riding the holder copied the boat's quaternion, whose euler decomposition can be
+    // left at x/z = 180 deg, which would mirror Sasha's facing after alighting
+    holder.rotation.set(0, heading, 0);
     holder.visible = true;
 
     // Sand footprints on footfalls (two per locomotion cycle), and both feet when coming to a stop.

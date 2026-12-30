@@ -56,6 +56,20 @@ export function createSwimmer({
   const waterAt = islandWaterLevel || ((x, z, time) => waveHeight(x, z, time));
   const EYE_HEIGHT = 1.65;
   const WALK_SPEED = 1.8, WALK_SPRINT = 4.8;
+  const MAX_SLOPE = Math.cos((40 * Math.PI) / 180); // block climbs up ground steeper than ~40 deg (cliffs, the falls escarpment)
+  const MAX_STEP = 0.5; // block steps/ledges higher than 0.5 m, sliding along the single walkable axis
+  // terrain normal (y component) at (x, z) sampled over ~1 m, matching the original island walker's hf.normal()
+  const groundSlope = (x, z, gC) => {
+    const e = 1.0;
+    const gW = groundAt(x - e, z), gE = groundAt(x + e, z);
+    const gS = groundAt(x, z - e), gN = groundAt(x, z + e);
+    const gx = Number.isFinite(gE) && Number.isFinite(gW) ? (gE - gW) / (2 * e)
+      : Number.isFinite(gE) ? (gE - gC) / e : Number.isFinite(gW) ? (gC - gW) / e : 0;
+    const gz = Number.isFinite(gN) && Number.isFinite(gS) ? (gN - gS) / (2 * e)
+      : Number.isFinite(gN) ? (gN - gC) / e : Number.isFinite(gS) ? (gC - gS) / e : 0;
+    const gl = Math.hypot(gx, gz);
+    return { gx, gz, gl, ny: 1 / Math.sqrt(1 + gx * gx + gz * gz) };
+  };
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
   const touchMove = { x: 0, y: 0 };
@@ -288,8 +302,37 @@ export function createSwimmer({
       const accel = wish.lengthSq() > 0.01 ? 10 : 12;
       velocity.x += (wish.x * speed - velocity.x) * (1 - Math.exp(-accel * dt));
       velocity.z += (wish.z * speed - velocity.z) * (1 - Math.exp(-accel * dt));
-      position.x += velocity.x * dt;
-      position.z += velocity.z * dt;
+      const ox = position.x, oz = position.z;
+      let nx = ox + velocity.x * dt, nz = oz + velocity.z * dt;
+      const feet = position.y - EYE_HEIGHT;
+      const gNext = groundAt(nx, nz);
+      if (Number.isFinite(gNext) && gNext - feet > MAX_STEP) {
+        // a wall/ledge too tall to step onto: keep whichever single-axis part of the move stays walkable
+        const gxOnly = groundAt(nx, oz), gzOnly = groundAt(ox, nz);
+        const okX = Number.isFinite(gxOnly) && gxOnly - feet <= MAX_STEP;
+        const okZ = Number.isFinite(gzOnly) && gzOnly - feet <= MAX_STEP;
+        const mx = nx - ox, mz = nz - oz;
+        if (okX && (!okZ || Math.abs(mx) >= Math.abs(mz))) { nx = ox + mx; nz = oz; }
+        else if (okZ) { nx = ox; nz = oz + mz; }
+        else { nx = ox; nz = oz; }
+      }
+      const gStep = groundAt(nx, nz);
+      if (Number.isFinite(gStep) && gStep > ground + 0.02) {
+        // slope limit (same 1 m sampling as the original island walker): cannot climb cliffs/escarpments
+        const { gx, gz, ny, gl } = groundSlope(nx, nz, gStep);
+        if (ny < MAX_SLOPE && gl > 1e-4) {
+          // steep rock: strip the uphill part of the motion so you slide along the contour instead of climbing
+          const upx = gx / gl, upz = gz / gl;
+          const along = velocity.x * upx + velocity.z * upz;
+          if (along > 0) {
+            velocity.x -= upx * along;
+            velocity.z -= upz * along;
+          }
+          nx = ox + velocity.x * dt; nz = oz + velocity.z * dt;
+        }
+      }
+      position.x = nx;
+      position.z = nz;
       const g2 = groundAt(position.x, position.z);
       if (!Number.isFinite(g2) || g2 < wy - wadeDepth(position.x, position.z)) {
         const vh = Math.hypot(velocity.x, velocity.z);
@@ -347,7 +390,9 @@ export function createSwimmer({
     }
     // wading ashore: once the sand rises to your chest, step out onto the land.
     // Do not snap up onto raised decks/viaducts (4m above the water): only a low shoreline (<= 0.8m above the sea) is climbable.
-    if (state !== 'under' && ground > wy - wadeDepth(position.x, position.z) && ground <= wy + 0.8 && position.y < ground + EYE_HEIGHT + 0.55 && position.y > wy - 0.1) {
+    // only step out onto a gently sloped bank: steep rock faces (the falls escarpment) are not walkable shore
+    if (state !== 'under' && groundSlope(position.x, position.z, ground).ny >= MAX_SLOPE &&
+      ground > wy - wadeDepth(position.x, position.z) && ground <= wy + 0.8 && position.y < ground + EYE_HEIGHT + 0.55 && position.y > wy - 0.1) {
       setState('walk');
       position.y = ground + EYE_HEIGHT;
       velocity.y = 0;

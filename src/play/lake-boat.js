@@ -159,7 +159,8 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
     if (!p) return;
     riding = false;
     sw.setRiding(false);
-    const look = new THREE.Vector3(...toWorld(CX, CZ), LEVEL + 0.4);
+    const [lakeWx, lakeWz] = toWorld(CX, CZ);
+    const look = new THREE.Vector3(lakeWx, LEVEL + 0.4, lakeWz);
     const dir = new THREE.Vector3().subVectors(look, p);
     dir.y = 0; dir.normalize();
     sw.setPose([p.x, p.y, p.z], [p.x + dir.x * 8, p.y - 0.35, p.z + dir.z * 8]);
