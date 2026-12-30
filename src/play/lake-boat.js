@@ -2,7 +2,7 @@
 // Board with F near the boat, steer with W/S + A/D (Shift faster), alight near the shore with F.
 import * as THREE from 'three/webgpu';
 import { uv, texture, vec2, float, smoothstep, vec4, vec3 } from 'three/tsl';
-import { LAKE } from '../island/world/layout.ts';
+import { LAKE, SPAWN } from '../island/world/layout.ts';
 import { ISLAND_PLACEMENT } from '../island/world/placement.ts';
 import { laceTex } from '../island/water/surf.ts';
 
@@ -167,12 +167,24 @@ export function createLakeBoat({ scene, camera, hf }) {
     dir.y = 0; dir.normalize();
     sw.setPose([p.x, p.y, p.z], [p.x + dir.x * 8, p.y - 0.35, p.z + dir.z * 8]);
   };
+  const teleportToIsland = (sw) => {
+    if (riding) return;
+    const [lx, lz] = SPAWN.player;
+    const h = hf.height(lx, lz);
+    const wx = ISLAND_PLACEMENT.x - lx, wz = ISLAND_PLACEMENT.z - lz;
+    const wy = (Number.isFinite(h) ? h : 0) + 1.65;
+    // local +x (east, out to sea) is world -x after the island's 180-degree placement
+    sw.setPose([wx, wy, wz], [wx - 10, wy - 0.25, wz]);
+    sw.release();
+  };
   const onKey = (e) => {
     if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     const sw = currentSwimmer;
     if (!sw) return;
+    if (e.shiftKey) { teleportToIsland(sw); return; }
     if (!riding && canBoard(sw)) board(sw);
     else if (riding) alight(sw);
+    else teleportToIsland(sw);
   };
   let currentSwimmer = null;
   addEventListener('keydown', onKey);
