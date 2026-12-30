@@ -7,10 +7,10 @@
 import { aoCoverMRT, effectMRT } from '../core/fx';
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor,
+  abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor, Fn,
   getScreenPosition, length, max, min, mix, mx_noise_float, normalize, positionWorld, positionView, pow, screenUV, select,
   smoothstep, sqrt, transformNormalToView, uniform, uv, vec2, vec3, vec4, viewportSharedTexture, sin, fract, hash,
-  instanceIndex, reflect, texture, varying, normalWorldGeometry, faceDirection, type N,
+  instanceIndex, reflect, texture, varying, normalWorldGeometry, faceDirection, Discard, type N,
 } from '../core/tsl';
 import type { Heightfield } from '../world/Heightfield';
 import { sceneViewDepth } from '../core/depth';
@@ -23,7 +23,7 @@ import { preset } from '../core/quality';
 import { sunLit } from '../core/lighting';
 import { fallsPath } from './fallsPath';
 import { heightLookup } from '../world/Terrain';
-import { HALF_WORLD, WORLD_SIZE } from '../world/layout';
+import { HALF_WORLD, WORLD_SIZE, LAKE } from '../world/layout';
 import { ISLAND_PLACEMENT, islandCamera, islandPoint, islandXZ } from '../world/placement';
 
 export const riverU = { time: uniform(0) };
@@ -78,6 +78,7 @@ export class River {
     this.buildFalls();
     this.buildRibbon();
     this.buildPool();
+    this.buildLake();
   }
 
   private waterMats: { m: THREE.MeshStandardNodeMaterial; env: number }[] = [];
@@ -366,13 +367,18 @@ export class River {
       uvs.push(along, -half, along, half);
       flow.push(speed, speed);
     }
+    const inLake = (x: number, z: number) => {
+      const u = (x - LAKE.p[0]) / LAKE.rx, v = (z - LAKE.p[1]) / LAKE.rz;
+      return u * u + v * v < 1.02;
+    };
     const n = r.length;
     for (let i = 0; i < n - 1; i++) {
-      // no quads across the falls drop (the sheet covers it) or inside the pool (the pool disc covers it)
+      // no quads across the falls drop (the sheet covers it) or inside the pool (the pool disc covers it) or under the lake
       const s0 = r[i], s1 = r[i + 1];
       if (s1.s > meta.falls.s - 0.5 && s0.s < meta.falls.s + 1.5) continue;
       const dp = Math.hypot(s0.x - meta.pool.p[0], s0.z - meta.pool.p[1]);
       if (dp < meta.pool.r - 1) continue;
+      if (inLake(s0.x, s0.z) || inLake(s1.x, s1.z)) continue;
       const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
       idx.push(a, c, b, b, c, d);
     }
@@ -400,6 +406,104 @@ export class River {
     mesh.receiveShadow = true;
     mesh.name = 'pool';
     this.group.add(mesh);
+  }
+
+  private buildLake() {
+    const cx = LAKE.p[0], cz = LAKE.p[1], mx = LAKE.rx + 12, mz = LAKE.rz + 12;
+    const step = 2.5;
+    const nx = Math.ceil((2 * mx) / step), nz = Math.ceil((2 * mz) / step);
+    const pos: number[] = [], idx: number[] = [];
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      pos.push(cx - mx + (2 * mx) * i / nx, LAKE.level, cz - mz + (2 * mz) * j / nz);
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, this.lakeMaterial());
+    mesh.renderOrder = 10.9;
+    mesh.receiveShadow = true;
+    mesh.name = 'lake';
+    this.group.add(mesh);
+  }
+
+  /** the lake in the valley below the falls: clear turquoise-green water over the gravel bed, wind ripples, rain rings,
+   *  a screen-space mirror of the ring of shore/forest around it and a sky/Fresnel blend. */
+  private lakeMaterial() {
+    const m = sunLit(new THREE.MeshStandardNodeMaterial());
+    m.name = 'water_lake';
+    this.waterMats.push({ m, env: 0 });
+    m.transparent = true;
+    m.depthWrite = true;
+    const wp = positionWorld;
+    const p = islandPoint(wp);
+    const q = islandXZ(wp.xz);
+    const camL = islandCamera();
+    const t = riverU.time;
+    const heightAt = heightLookup(this.hf);
+    const ground = heightAt(q);
+    const dx = q.x.sub(LAKE.p[0]).div(LAKE.rx), dz = q.y.sub(LAKE.p[1]).div(LAKE.rz);
+    const depth = clamp(float(LAKE.level).sub(ground), 0, 12);
+    const lakeMask = Fn(() => {
+      Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.03));
+      Discard(ground.greaterThan(LAKE.level + 0.03));
+      return smoothstep(0.0, 0.28, depth);
+    })();
+    const calm = float(0.45).add(wetness.wind.mul(0.9));
+    let slope: N = vec2(0);
+    for (const [kx, kz, w, a] of [[0.43, 0.17, 1.1, 0.014], [-0.29, 0.61, 1.5, 0.011], [0.91, -0.53, 2.1, 0.007], [1.37, 0.74, 2.7, 0.0045]]) {
+      slope = slope.add(vec2(kx, kz).mul(cos(q.x.mul(kx).add(q.y.mul(kz)).add(t.mul(w))).mul(a)));
+    }
+    const r1 = texture(laceTex, q.div(14).add(vec2(t.mul(0.011), t.mul(-0.007))));
+    slope = slope.add(vec2(r1.g.sub(0.5), r1.b.sub(0.5)).mul(0.13)).mul(calm);
+    const r2 = texture(laceTex, q.div(4.2).add(vec2(t.mul(-0.021), t.mul(0.013))).add(0.37));
+    slope = slope.add(vec2(r2.g.sub(0.5), r2.b.sub(0.5)).mul(0.055)).mul(calm);
+    slope = slope.add(rainRings(q, t).mul(wetness.intensity.mul(0.35)));
+    const N0 = normalize(vec3(slope.x, 1, slope.y));
+    const V = normalize(camL.sub(p));
+    const NdotV = clamp(dot(N0, V), 0, 1);
+    const F = float(0.02).add(float(0.98).mul(pow(float(1).sub(NdotV), 5)));
+    const { thick, behind } = this.refraction(N0);
+    const cloud = cloudShadow(wp);
+    const T = exp(vec3(0.72, 0.30, 0.22).negate().mul(min(thick, 18)));
+    const bed = behind.mul(T).mul(vec3(0.92, 0.99, 0.97)).mul(mix(float(0.82), float(1), cloud));
+    const jade = vec3(0.004, 0.026, 0.030).mul(mix(float(0.7), float(1), cloud));
+    // mirror: the reflected ray meets the lake's elliptical shore ring; read the opaque scene at that screen point
+    const R = reflect(V.negate(), N0);
+    const ox = p.x.sub(LAKE.p[0]), oz = p.z.sub(LAKE.p[1]);
+    const rxU = float(LAKE.rx), rzU = float(LAKE.rz);
+    const A = R.x.div(rxU).pow(2).add(R.z.div(rzU).pow(2));
+    const B = ox.div(rxU).pow(2).mul(R.x).add(oz.div(rzU).pow(2).mul(R.z)).mul(2);
+    const Cc = ox.div(rxU).pow(2).add(oz.div(rzU).pow(2)).sub(1);
+    const disc = max(B.mul(B).sub(A.mul(Cc).mul(4)), 0);
+    const tH = disc.sqrt().sub(B).div(A.mul(2).max(1e-5));
+    const Hhit = p.add(R.mul(max(tH, 0)));
+    const Hw = vec3(Hhit.x.negate().add(ISLAND_PLACEMENT.x), Hhit.y, Hhit.z.negate().add(ISLAND_PLACEMENT.z));
+    const vH = cameraViewMatrix.mul(vec4(Hw, 1)).xyz;
+    const uvH0 = getScreenPosition(vH, cameraProjectionMatrix);
+    const uvH = vec2(uvH0.x, mix(float(1).sub(uvH0.y), uvH0.y, poolDbg.flip));
+    const onScreen = smoothstep(0, 0.06, uvH.x).mul(smoothstep(1, 0.94, uvH.x)).mul(smoothstep(0, 0.06, uvH.y)).mul(smoothstep(1, 0.94, uvH.y));
+    const dH = vH.z.negate();
+    const clear = smoothstep(dH.sub(5), dH.sub(2), sceneViewDepth(uvH));
+    const wMirror = select(R.y.greaterThan(0.005).and(dH.greaterThan(0.5)), onScreen.mul(clear), float(0));
+    const lightE = atmo.lightE.mul(1 / Math.PI);
+    const surround = vec3(0.075, 0.105, 0.10).mul(lightE).mul(mix(float(0.75), float(1), cloud));
+    const mirror: N = mix(surround, viewportSharedTexture(uvH).rgb.mul(0.92), wMirror.mul(poolDbg.mirror));
+    const water: N = jade.mul(float(1).sub(T));
+    m.colorNode = vec4(water, 1);
+    m.roughnessNode = float(0.07);
+    m.metalnessNode = float(0);
+    m.normalNode = transformNormalToView(N0);
+    const skyE = varying(whiteSky()).mul(0.95);
+    m.emissiveNode = bed.mul(float(1).sub(F))
+      .add(mirror.mul(F))
+      .add(water.mul(skyE));
+    m.opacityNode = lakeMask;
+    return m;
   }
 
   /** where the falls land, the across direction and the width there (set by buildFalls, used by the pool) */

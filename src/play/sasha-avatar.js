@@ -162,7 +162,7 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
     currentTime = time;
     printU.time.value = time;
     const state = swimmer.state;
-    if (state === 'under' || swimmer.held) {
+    if (state === 'under' || swimmer.held || swimmer.riding) {
       hidden();
       return;
     }

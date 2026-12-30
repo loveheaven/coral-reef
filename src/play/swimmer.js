@@ -71,6 +71,7 @@ export function createSwimmer({
   let yaw = 0, pitch = 0, wantYaw = 0, wantPitch = 0, roll = 0;
   let state = 'under';
   let held = true; // fixed shot: nothing moves until the player does something
+  let riding = false; // in the lake boat: keep reading keys but leave the camera to the boat
   let initialPose = true; // setPose holds a fixed shot, so the first look/click must not switch state
   let stroke = 0, breath = 3.5, sinceLook = 10, levelling = 0, fovKick = 0, stateAge = 10;
 
@@ -452,6 +453,8 @@ export function createSwimmer({
     position,
     velocity,
     get state() { return state; },
+    get riding() { return riding; },
+    setRiding(on) { riding = !!on; },
     get yaw() { return yaw; },
     get pitch() { return pitch; },
     get held() { return held; },
@@ -471,7 +474,7 @@ export function createSwimmer({
     },
     update(dt, time, baseFov) {
       readInput();
-      if (held || dt <= 0) return;
+      if (riding || held || dt <= 0) return;
       if (initialPose) {
         // sync the physics state with the held pose before the first movement
         initialPose = false;

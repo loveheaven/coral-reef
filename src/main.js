@@ -28,6 +28,7 @@ import { CAMERAS } from './world/cameras.js';
 import { ISLAND, seabed } from './world/layout.js';
 import { createSwimmer, coralHeights } from './play/swimmer.js';
 import { createSashaAvatar } from './play/sasha-avatar.js';
+import { createLakeBoat } from './play/lake-boat.js';
 import { createBreach } from './play/breach.js';
 import { createLiveAudio } from './audio/live.js';
 import { createHud } from './ui/hud.js';
@@ -36,6 +37,7 @@ import { createProjectIsland, TIME_PRESETS, WEATHER_PRESETS } from './world/proj
 import { createIslandWater } from './world/island-water.js';
 import { islandGroundAt, islandDeckAt, islandSandAt } from './world/island.js';
 import { toIslandLocal } from './island/world/placement.ts';
+import { LAKE } from './island/world/layout.ts';
 
 // the loading screen is plain HTML and CSS in index.html, so it is up before this script has even arrived
 const loader = document.getElementById('loader');
@@ -162,10 +164,17 @@ async function main() {
   // Walkable land anywhere in the scene: both islands. Returns -Infinity over water.
   // Heightfield.height returns -70 outside the baked 2048 m square and negative slopes offshore;
   // neither is walkable ground, so only dry land (and the shallow wading edge) counts.
+  const inLake = (lx, lz) => {
+    const u = (lx - LAKE.p[0]) / LAKE.rx, v = (lz - LAKE.p[1]) / LAKE.rz;
+    return u * u + v * v < 1.04;
+  };
+  const lakeSurfaceAt = (lx, lz, time) =>
+    LAKE.level + 0.012 * Math.sin(time * 1.1 + lx * 0.07) + 0.008 * Math.sin(time * 1.7 - lz * 0.09);
   const islandGround = (x, z) => {
     const reef = islandGroundAt(x, z);
     const [lx, lz] = toIslandLocal(x, z);
-    const ported = projectIsland.hf.height(lx, lz);
+    let ported = projectIsland.hf.height(lx, lz);
+    if (inLake(lx, lz) && ported < LAKE.level - 0.3) ported = -Infinity;
     const g = Math.max(reef, ported, islandDeckAt(x, z));
     return g > -0.6 ? g : -Infinity;
   };
@@ -193,10 +202,15 @@ async function main() {
     const life = y < 0.5 ? 7 : wet ? 50 : 110;
     return { y, n, wet, life };
   };
-  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround });
+  const waterHeight = (x, z, time) => {
+    const [lx, lz] = toIslandLocal(x, z);
+    return inLake(lx, lz) ? lakeSurfaceAt(lx, lz, time) : waveHeight(x, z, time);
+  };
+  const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt });
   scene.add(sashaAvatar.holder);
   scene.add(sashaAvatar.footprints);
+  const lakeBoat = createLakeBoat({ scene, camera, hf: projectIsland.hf });
   senses.listen(swimmer);
   const breach = createBreach({ swimmer, particles, post, renderer, camera, world });
   const audio = createLiveAudio({ swimmer, camera, fishes });
@@ -373,6 +387,7 @@ async function main() {
     // you move first: the fish, the turtle and the culling all react to where you are
     swimmer.update(realDt, world.time, baseFov * swimZoom);
     sashaAvatar.update(realDt, world.time);
+    lakeBoat.update(realDt, world.time, swimmer);
     if (overview || overviewMix > 0.001) {
       swimPosition.copy(camera.position);
       swimQuaternion.copy(camera.quaternion);
@@ -470,7 +485,7 @@ async function main() {
   window.__reef = {
     renderer, scene, camera, world, post, swimmer, sashaAvatar, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
-    projectIsland, islandWater, timeState, weatherState, overviewState, islandGround, sandAt,
+    projectIsland, islandWater, timeState, weatherState, overviewState, islandGround, sandAt, lakeBoat, LAKE,
     freeze() { world.frozen = true; },
     advance(dt) { tick(dt); },
     setView(position, target) {

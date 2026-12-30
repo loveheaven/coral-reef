@@ -151,6 +151,8 @@ export const RIVER: RiverPoint[] = [
 export const FALLS_INDEX = 7;
 /** the plunge pool: a round basin at the foot of the falls */
 export const POOL = { p: [165, -49] as V2, r: 17, depth: 4.2, level: 40.6 };
+/** the lake in the valley below the falls (carved into the baked heightfield/masks; level matches the river outlet) */
+export const LAKE = { p: [295, -68] as V2, rx: 95, rz: 52, level: 25.6, depth: 4.5 };
 /** water level of the river above the falls (for the water ribbon), relative to the bed */
 export const RIVER_DEPTH = 0.75;
 
