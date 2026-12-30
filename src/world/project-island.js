@@ -29,8 +29,9 @@ import { Spray, sprayU } from '../island/water/Spray.ts';
 import { surfU } from '../island/water/surf.ts';
 import { oceanU } from '../island/water/Ocean.ts';
 import { Weather } from '../island/sky/Weather.ts';
-import { Sky } from '../island/sky/Sky.ts';
+import { Sky, cloudShadow } from '../island/sky/Sky.ts';
 import { TimeOfDay } from '../island/sky/TimeOfDay.ts';
+import { SunShadowNode, addSunOcclusion } from '../island/sky/SunShadow.ts';
 import { atmo } from '../island/sky/Atmosphere.ts';
 import { grade } from '../island/core/grade.ts';
 import { Q as ISLAND_Q } from '../island/core/quality.ts';
@@ -59,6 +60,7 @@ const ISLAND_GAIN = 1.0;
 const ENV_GAIN = 1.0;
 
 const zeroProbe = () => [0, 0, 0];
+let sunOcclusionAdded = false;
 
 export async function createProjectIsland({ renderer, scene, camera, post, lowQuality = false, reefMap = null, onStatus = () => {} }) {
   onStatus('Shaping the far island');
@@ -80,7 +82,24 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   // ---- the key light (sun by day, moon by night): not in the scene graph, so it only lights the island's own
   // materials (each of them is given `lights([sunLight])` below) and never double-lights the coral reef.
   const sunLight = new THREE.DirectionalLight(0xffffff, 10);
-  sunLight.castShadow = false;
+  // one near shadow cascade (camera frustum out to ~70 m): trees/rocks/village cast real shadows on the island ground.
+  // The light stays out of the scene graph (it must not double-light the reef); a detached anchor gives CSM its
+  // cascade-light parent.
+  const SHADOW_NEAR_FAR = 70;
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(ISLAND_Q.shadowMap, ISLAND_Q.shadowMap);
+  sunLight.shadow.camera.near = 1;
+  sunLight.shadow.camera.far = 1100;
+  sunLight.shadow.bias = -0.0003;
+  sunLight.shadow.normalBias = 0.035;
+  if (!sunOcclusionAdded) { addSunOcclusion((p) => cloudShadow(p)); sunOcclusionAdded = true; }
+  const sunShadow = new SunShadowNode(sunLight, { cascades: 1, maxFar: SHADOW_NEAR_FAR, mode: 'practical', lightMargin: 400 });
+  sunShadow.fade = true;
+  sunShadow.mapSizes = [ISLAND_Q.shadowMap];
+  sunLight.shadow.shadowNode = sunShadow;
+  const lightAnchor = new THREE.Group();
+  lightAnchor.name = 'island-sun-anchor';
+  lightAnchor.add(sunLight, sunLight.target);
   setSunLight(sunLight);
 
   const tod = new TimeOfDay(sunLight);
@@ -210,6 +229,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
   let lodBiasNow = 1;
   let lastCoastDist = 0;
   let onIslandLand = false;
+  let lastShadowProj = '';
   const applyLod = () => {
     const lx = localCam.position.x, lz = localCam.position.z;
     // On the island itself always keep full detail: there the distance to the coast grows as you walk inland, and
@@ -390,6 +410,12 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     sunLight.target.position.copy(tod.light.target.position);
     sunLight.updateMatrixWorld(true);
     sunLight.target.updateMatrixWorld(true);
+    // CSM splits the camera frustum with its projection; refresh when the lens/resize changes
+    const projKey = `${cam.fov}|${cam.aspect}|${cam.near}|${cam.far}`;
+    if (sunShadow.camera && projKey !== lastShadowProj) {
+      lastShadowProj = projKey;
+      sunShadow.updateFrustums();
+    }
 
     const physI = sunLight.intensity;
     const sunRatio = THREE.MathUtils.clamp(physI / refNoonIntensity, 0, 1.25);
@@ -465,6 +491,7 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
     spray,
     kit,
     materials,
+    sunShadow,
     state: () => ({
       hour: tod.hour,
       night: tod.night,
@@ -482,6 +509,8 @@ export async function createProjectIsland({ renderer, scene, camera, post, lowQu
       oceanRain: +Number(oceanU.rain.value || 0).toFixed(3),
       surfTime: +Number(surfU.time.value || 0).toFixed(3),
       flash: +weather.flash.toFixed(3),
+      sunShadowCascades: sunShadow.cascades,
+      shadowNearFar: SHADOW_NEAR_FAR,
       lodTier,
       lodBias: +lodBiasNow.toFixed(3),
       coastDist: +lastCoastDist.toFixed(1),
