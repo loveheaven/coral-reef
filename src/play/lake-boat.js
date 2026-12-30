@@ -48,6 +48,8 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
   const gxm = WNX / WSX, gzm = WNZ / WSZ; // grid cells per metre
   const wFoam = new Float32Array(N), wAir = new Float32Array(N);
   const wFoam2 = new Float32Array(N), wAir2 = new Float32Array(N);
+  // trailing wave height/velocity field (Kelvin wake): rendered slopes in the lake normal
+  const wH = new Float32Array(N), wV = new Float32Array(N), wH2 = new Float32Array(N), wV2 = new Float32Array(N);
   const wakeBytes = wakeFoamTex.image.data;
   let wakeActive = false;
   const wakeTrail = []; // shed stern nodes: { x, z, lx, lz, age, str, spd } in grid + local-lateral
@@ -86,10 +88,28 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       }
     }
   };
+  const stampImpulse = (gx, gz, radius, amount) => {
+    const i0 = Math.max(1, Math.floor(gx - radius)), i1 = Math.min(WNX - 2, Math.ceil(gx + radius));
+    const j0 = Math.max(1, Math.floor(gz - radius)), j1 = Math.min(WNZ - 2, Math.ceil(gz + radius));
+    const r2 = radius * radius;
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = i - gx, dz = j - gz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= r2) continue;
+        const f = 1 - d2 / r2;
+        wV[j * WNX + i] += amount * f * f;
+      }
+    }
+  };
   const clearWake = () => {
     wFoam.fill(0); wAir.fill(0); wFoam2.fill(0); wAir2.fill(0);
+    wH.fill(0); wV.fill(0); wH2.fill(0); wV2.fill(0);
     wakeTrail.length = 0;
-    wakeBytes.fill(0);
+    for (let i = 0; i < N; i++) {
+      wakeBytes[i * 4] = 0; wakeBytes[i * 4 + 1] = 0;
+      wakeBytes[i * 4 + 2] = 128; wakeBytes[i * 4 + 3] = 128;
+    }
     wakeFoamTex.needsUpdate = true;
     wakeActive = false;
   };
@@ -118,14 +138,15 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       // prop wash: entrained air behind the transom (no white foam in the middle)
       const rAir = (0.70 + 0.05 * spd) * gxm;
       stamp(wAir, gx, gz, rAir, 6.5 * boost, dt);
-      // a little foam where the bow shoulders split the water
-      if (boost > 0.35) {
-        const bx = pos.x + f.x * 1.5, bz = pos.z + f.z * 1.5;
-        for (const s of [-1, 1]) {
-          const [blx, blz] = toLocal(bx + f.z * 0.8 * s, bz - f.x * 0.8 * s);
-          stampMax(wFoam, toGridX(blx), toGridZ(blz), 0.42 * gxm, 0.5 * Math.min(1, boost));
-        }
+      // a little foam where the bow shoulders split the water, and pressure impulses for the trailing wave field
+      const bxw = pos.x + f.x * 1.5, bzw = pos.z + f.z * 1.5;
+      for (const s of [-1, 1]) {
+        const [blx, blz] = toLocal(bxw + f.z * 0.8 * s, bzw - f.x * 0.8 * s);
+        const bgx = toGridX(blx), bgz = toGridZ(blz);
+        stampMax(wFoam, bgx, bgz, 0.42 * gxm, 0.5 * Math.min(1, boost));
+        stampImpulse(bgx, bgz, 0.55 * gxm, Math.min(1.2, Math.abs(speed) / 4.5) * dt * 0.8);
       }
+      stampImpulse(gx, gz, 0.75 * gxm, -Math.min(1.2, Math.abs(speed) / 4.5) * dt * 0.4);
       wakeActive = true;
     }
     if (!wakeActive) return;
@@ -138,7 +159,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       stampMax(wFoam, n.x + offX, n.z + offZ, radius, value);
       stampMax(wFoam, n.x - offX, n.z - offZ, radius, value);
     }
-    // diffuse and decay
+    // diffuse and decay foam/air
     const kDiff = Math.min(0.08, dt * 0.9), decayF = Math.exp(-dt / 3.2), decayA = Math.exp(-dt / 4.6);
     let any = false;
     for (let j = 1; j < WNZ - 1; j++) {
@@ -153,9 +174,34 @@ export async function createLakeBoat({ scene, camera, hf, canvas }) {
       }
     }
     wFoam.set(wFoam2); wAir.set(wAir2);
+    // wave equation (speed ~2.4 m/s like sierra-water): the moving pressure source leaves a Kelvin V behind
+    const cellX = WSX / WNX, cellZ = WSZ / WNZ;
+    const c2 = (2.4 * dt / cellX) * (2.4 * dt / cellZ);
+    const hDamp = Math.exp(-dt / 2.4), vDamp = Math.exp(-dt / 1.5);
+    for (let j = 1; j < WNZ - 1; j++) {
+      for (let i = 1; i < WNX - 1; i++) {
+        const k = j * WNX + i;
+        const lap = wH[k - 1] + wH[k + 1] + wH[k - WNX] + wH[k + WNX] - 4 * wH[k];
+        const v = (wV[k] + c2 * lap) * vDamp;
+        wV2[k] = Math.abs(v) > 1e-7 ? v : 0;
+        const hh = (wH[k] + v) * hDamp;
+        wH2[k] = Math.abs(hh) > 1e-7 ? hh : 0;
+        if (Math.abs(hh) > 1e-4) any = true;
+      }
+    }
+    wH.set(wH2); wV.set(wV2);
     for (let i = 0; i < N; i++) {
-      wakeBytes[i * 2] = Math.min(255, Math.round(wFoam[i] * 255));
-      wakeBytes[i * 2 + 1] = Math.min(255, Math.round(wAir[i] * 255));
+      const b = i * 4;
+      wakeBytes[b] = Math.min(255, Math.round(wFoam[i] * 255));
+      wakeBytes[b + 1] = Math.min(255, Math.round(wAir[i] * 255));
+      let sx = 0, sz = 0;
+      const ix = i % WNX, jz = (i / WNX) | 0;
+      if (ix > 0 && ix < WNX - 1 && jz > 0 && jz < WNZ - 1) {
+        sx = (wH[i + 1] - wH[i - 1]) * 0.5;
+        sz = (wH[i + WNX] - wH[i - WNX]) * 0.5;
+      }
+      wakeBytes[b + 2] = Math.max(0, Math.min(255, 128 + Math.round(sx * 120)));
+      wakeBytes[b + 3] = Math.max(0, Math.min(255, 128 + Math.round(sz * 120)));
     }
     wakeFoamTex.needsUpdate = true;
     if (!any && !riding && wakeTrail.length === 0) wakeActive = false;

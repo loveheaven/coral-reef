@@ -37,8 +37,10 @@ export const poolDbg = { flip: uniform(0), mirror: uniform(1) };
 
 /** the boat wake foam field (CPU sim in lake-boat.js): R = surface foam, G = entrained air; bounds in island-local metres */
 export const WAKE_FIELD = { nx: 224, nz: 128, x0: LAKE.p[0] - 100, z0: LAKE.p[1] - 58, sx: 200, sz: 116 };
+const wakeInit = new Uint8Array(WAKE_FIELD.nx * WAKE_FIELD.nz * 4);
+for (let i = 0; i < WAKE_FIELD.nx * WAKE_FIELD.nz; i++) { wakeInit[i * 4 + 2] = 128; wakeInit[i * 4 + 3] = 128; }
 export const wakeFoamTex = new THREE.DataTexture(
-  new Uint8Array(WAKE_FIELD.nx * WAKE_FIELD.nz * 2), WAKE_FIELD.nx, WAKE_FIELD.nz, THREE.RGFormat, THREE.UnsignedByteType,
+  wakeInit, WAKE_FIELD.nx, WAKE_FIELD.nz, THREE.RGBAFormat, THREE.UnsignedByteType,
 );
 wakeFoamTex.minFilter = THREE.LinearFilter;
 wakeFoamTex.magFilter = THREE.LinearFilter;
@@ -501,6 +503,8 @@ export class River {
       .mul(smoothstep(0.0, 0.03, wuv.y)).mul(smoothstep(1.0, 0.97, wuv.y));
     const wFoam = wS.x.mul(wIn);
     const wAir = wS.y.mul(wIn);
+    // B/A hold the wake height-field slopes (local x/z): perturb the water normal with the trailing wave pattern
+    const wSlope = vec2(wS.z.sub(0.5).mul(2.1), wS.w.sub(0.5).mul(2.1)).mul(wIn);
     const lakeMask = Fn(() => {
       Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.30 * 1.30));
       Discard(ground.greaterThan(LAKE.level + 0.03));
@@ -522,6 +526,7 @@ export class River {
     const wChop = texture(laceTex, q.div(1.15).add(vec2(t.mul(0.09), t.mul(-0.07))));
     const wAct = smoothstep(0.04, 0.6, wFoam.add(wAir.mul(0.6)));
     slope = slope.add(vec2(wChop.g.sub(0.5), wChop.b.sub(0.5)).mul(wAct.mul(0.34)));
+    slope = slope.add(wSlope.mul(0.75));
     const N0 = normalize(vec3(slope.x, 1, slope.y));
     const V = normalize(camL.sub(p));
     const NdotV = clamp(dot(N0, V), 0, 1);
@@ -550,15 +555,21 @@ export class River {
     const fB = texture(laceTex, q.div(0.95).add(vec2(t.mul(-0.08), t.mul(0.06))));
     const band = smoothstep(0.85, 0.06, depth).mul(smoothstep(0.0, 0.1, depth));
     const foam = band.mul(smoothstep(0.35, 0.72, fA.a.add(fB.b.mul(0.4)).div(1.4))).mul(0.82);
-    // wake foam: break the sim field into bubble rafts with fine lace; entrained air turns the water milky teal
-    const wGrain = texture(laceTex, q.div(1.5).add(vec2(t.mul(0.04), t.mul(-0.03)))).a;
-    const wGrain2 = texture(laceTex, q.div(0.62).add(vec2(t.mul(-0.06), t.mul(0.05)))).r;
-    const wBreak = smoothstep(0.22, 0.78, wGrain.mul(0.62).add(wGrain2.mul(0.38)));
-    const wDensity = smoothstep(0.05, 0.62, wFoam.add(wAir.mul(0.22))).mul(wBreak.mul(0.82).add(0.18)).mul(0.88);
-    const wAirMix = clamp(wAir.mul(0.9), 0, 0.6);
+    // wake: sierra-water style — fresh aerated foam rafts breaking up over textured grains, then older foam only in
+    // islands, over a light-scattering bubble cloud (milky teal) rather than a flat white sheet
+    const wGrain = texture(laceTex, q.div(1.9).add(vec2(t.mul(0.04), t.mul(-0.03)))).a;
+    const wClump = texture(laceTex, q.div(0.8).add(vec2(t.mul(-0.07), t.mul(0.06)))).g;
+    const wFilm = texture(laceTex, q.div(0.45).add(vec2(t.mul(0.09), t.mul(-0.08)))).b;
+    const grain = wGrain.mul(0.5).add(wClump.mul(0.3)).add(wFilm.mul(0.2));
+    const fresh = smoothstep(0.28, 0.62, wFoam).mul(smoothstep(0.25, 0.72, grain.add(wFoam.mul(0.15))));
+    const aged = smoothstep(0.42, 0.78, grain.mul(0.65).add(wClump.mul(0.35)).add(wAir.mul(0.15))).mul(smoothstep(0.06, 0.34, wFoam));
+    const wDensity = fresh.max(aged.mul(0.72)).mul(0.46);
+    const wAirMix = clamp(wAir.mul(0.85), 0, 0.62);
+    const bubbleCol = vec3(0.05, 0.11, 0.125).add(vec3(0.075, 0.115, 0.10).mul(grain));
+    const water: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));
+    const foamCol = vec3(0.60, 0.69, 0.68).mul(mix(float(0.60), float(1.08), grain));
     const foamAll = max(foam, wDensity);
-    const water: N = mix(jade.mul(float(1).sub(T)), vec3(0.22, 0.33, 0.34), wAirMix.mul(0.55));
-    const surface = mix(water, vec3(0.84, 0.88, 0.88), foamAll);
+    const surface = mix(mix(water, vec3(0.84, 0.88, 0.88), foam), foamCol, wDensity);
     const notFoam = float(1).sub(foamAll);
     m.colorNode = vec4(surface, 1);
     m.roughnessNode = mix(float(0.065), float(0.55), foamAll);
@@ -568,7 +579,8 @@ export class River {
     m.emissiveNode = bed.mul(float(1).sub(F)).mul(notFoam)
       .add(mirror.mul(F).mul(notFoam))
       .add(water.mul(skyE).mul(notFoam))
-      .add(vec3(0.84, 0.88, 0.88).mul(foamAll).mul(skyE));
+      .add(foamCol.mul(wDensity).mul(skyE))
+      .add(vec3(0.84, 0.88, 0.88).mul(foam).mul(skyE));
     m.opacityNode = lakeMask;
     return m;
   }
