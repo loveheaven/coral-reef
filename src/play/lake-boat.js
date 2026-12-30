@@ -164,6 +164,8 @@ export async function createLakeBoat({ scene, camera, hf }) {
       speed = 0; throttle = 0;
       sw.setRiding(false);
     }
+    wakePts.length = 0;
+    wakeMesh.visible = false;
     const [lx, lz] = SPAWN.player;
     const h = hf.height(lx, lz);
     const wx = ISLAND_PLACEMENT.x - lx, wz = ISLAND_PLACEMENT.z - lz;

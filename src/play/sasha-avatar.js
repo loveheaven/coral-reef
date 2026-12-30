@@ -150,7 +150,9 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
   let active = false, blend = 0;
   let locoPhase = 0, swimTime = 0, treadTime = 0, idleTime = 0, airTime = 0, lastState = null;
   let rideTime = 0;
+  let snapNext = false;
   const seatVec = new THREE.Vector3();
+  swimmer.on?.((type) => { if (type === 'teleport') snapNext = true; });
 
   function hidden() {
     holder.visible = false;
@@ -341,9 +343,9 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
       lastFootPhase = locoPhase;
     }
 
-    if (!active) {
+    if (!active || snapNext) {
       active = true;
-      blend = 0;
+      blend = snapNext ? 1 : 0;
       blendFromPos.copy(camera.position);
       blendFromQuat.copy(camera.quaternion);
       smoothTarget.set(pos.x, targetY, pos.z);
@@ -379,14 +381,21 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
     if (desiredPos.y < camFloor) desiredPos.y = camFloor;
     desiredQuat.copy(camera.quaternion); // swimmer.update already set yaw/pitch/roll
 
-    blend = Math.min(1, blend + dt / 0.55);
-    const bw = blend * blend * (3 - 2 * blend);
-    if (bw < 1) {
-      camera.position.lerpVectors(blendFromPos, desiredPos, bw);
-      camera.quaternion.slerpQuaternions(blendFromQuat, desiredQuat, bw);
-    } else {
+    if (snapNext) {
+      snapNext = false;
+      blend = 1;
       camera.position.copy(desiredPos);
       camera.quaternion.copy(desiredQuat);
+    } else {
+      blend = Math.min(1, blend + dt / 0.55);
+      const bw = blend * blend * (3 - 2 * blend);
+      if (bw < 1) {
+        camera.position.lerpVectors(blendFromPos, desiredPos, bw);
+        camera.quaternion.slerpQuaternions(blendFromQuat, desiredQuat, bw);
+      } else {
+        camera.position.copy(desiredPos);
+        camera.quaternion.copy(desiredQuat);
+      }
     }
   }
 
