@@ -241,7 +241,7 @@ export class Weather {
     const vv = cameraViewMatrix.mul(vec4(vel, 0)).xy;
     const dist = length(p.sub(cameraPosition));
     m.rotationNode = atan(vv.x.negate(), vv.y);
-    m.scaleNode = vec2(max(float(0.008), dist.mul(0.0024)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 38)).max(0.05));
+    m.scaleNode = vec2(max(float(0.006), dist.mul(0.0018)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 46)).max(0.04));
     const fade = smoothstep(0.7, 2.5, dist).mul(smoothstep(30, 16, dist));
     const keep = smoothstep(seed.z.sub(0.02), seed.z, rainU.intensity);
     const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.62).mul(smoothstep(0.0, 0.15, rainU.intensity));
@@ -306,8 +306,8 @@ export class Weather {
     const ground = select(inCoral, max(portedGround, coralGround), portedGround);
     const y = max(ground, float(0.05));
     m.positionNode = vec3(xz.x, y.add(0.03), xz.y);
-    const s = life.mul(0.18).add(0.02);
-    m.scaleNode = vec2(s, s.mul(0.45));
+    const s = life.mul(0.12).add(0.012);
+    m.scaleNode = vec2(s, s.mul(0.4));
     const ring = smoothstep(0.5, 0.35, length(uv().sub(0.5))).mul(smoothstep(0.15, 0.32, length(uv().sub(0.5))));
     const a = ring.mul(float(1).sub(life)).mul(rainU.intensity).mul(0.5).mul(smoothstep(hash(id.mul(2.2)).sub(0.05), hash(id.mul(2.2)), rainU.intensity));
     // opacityNode carries the splash alpha; keep colorNode alpha at 1 so it is not squared twice
