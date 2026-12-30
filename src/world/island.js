@@ -147,13 +147,27 @@ function islandGround(isle = ISLAND) {
     const wetness = float(1.0).sub(smoothstep(0.0, 5.2, u.max(0.0))).mul(beachMask).mul(swashOn);
     const darkSand = mix(dry, dry.mul(0.58), wetness);
     const sheetOn = sheet.mul(beachMask).mul(swashOn);
-    // the advancing sheet is nearly clear water: wet sand stays visible underneath, just a faint cool sheen
-    // instead of a solid teal film
-    const film = mix(darkSand.mul(0.94), color('#e6f1ee'), float(0.08));
+    // the advancing sheet is clear water: wet sand stays visible underneath, with a pale cool sheen
+    // (specular glint comes from roughnessNode) instead of a solid teal film
+    const film = mix(darkSand.mul(0.94), color('#e2eff2'), float(0.22));
     const flooded = mix(darkSand, film, sheetOn);
     const relic = smoothstep(0.55, 0.85, bubble).mul(lip).mul(cos(phase).negate().clamp(0, 1).mul(0.55).add(0.15)).mul(beachMask).mul(swashOn);
     const foamOn = foam.mul(beachMask).mul(swashOn);
     return mix(flooded, color('#f6f8f4'), foamOn.add(relic).min(1.0));
+  })();
+  // wet sand and the flooding swash sheet are glossy: lower roughness gives the clear film its water glint
+  m.roughnessNode = Fn(() => {
+    const wp = positionWorld;
+    const det = detailTexture();
+    const patch = texture(det, wp.xz.mul(0.06)).b;
+    const inland = attribute('aShore', 'float').negate();
+    const fine = texture(det, wp.xz.mul(0.9)).a;
+    const streak = texture(det, wp.xz.mul(0.23)).b;
+    const phase = swashTime.mul(1.12).add(patch.mul(1.6)).add(wp.x.mul(0.045)).add(wp.z.mul(0.03));
+    const u = inland.add(fine.sub(0.5).mul(0.38).add(streak.sub(0.5)).mul(0.5));
+    const beachMask = smoothstep(-0.45, 0.25, u);
+    const wetness = float(1.0).sub(smoothstep(0.0, 5.2, u.max(0.0))).mul(beachMask).mul(swashOn);
+    return mix(float(0.95), float(0.24), wetness.mul(0.85));
   })();
   return new THREE.Mesh(g, m);
 }

@@ -241,10 +241,10 @@ export class Weather {
     const vv = cameraViewMatrix.mul(vec4(vel, 0)).xy;
     const dist = length(p.sub(cameraPosition));
     m.rotationNode = atan(vv.x.negate(), vv.y);
-    m.scaleNode = vec2(max(float(0.005), dist.mul(0.0015)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 50)).max(0.03));
-    const fade = smoothstep(0.7, 2.5, dist).mul(smoothstep(21, 12, dist));
+    m.scaleNode = vec2(max(float(0.008), dist.mul(0.0024)), length(vv).mul(g2.mul(0.6).add(0.7).mul(1 / 38)).max(0.05));
+    const fade = smoothstep(0.7, 2.5, dist).mul(smoothstep(30, 16, dist));
     const keep = smoothstep(seed.z.sub(0.02), seed.z, rainU.intensity);
-    const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.34).mul(smoothstep(0.0, 0.15, rainU.intensity));
+    const a = fade.mul(keep).mul(g3.mul(0.5).add(0.6)).mul(0.62).mul(smoothstep(0.0, 0.15, rainU.intensity));
     // a drop is a little lens showing the sky above and the darker ground below: a little darker than the rain deck
     // behind it (about 0.4 of the clear sky's luminance 15 degrees up), so it vanishes against the sky and shows
     // against trees and rock
@@ -310,7 +310,8 @@ export class Weather {
     m.scaleNode = vec2(s, s.mul(0.45));
     const ring = smoothstep(0.5, 0.35, length(uv().sub(0.5))).mul(smoothstep(0.15, 0.32, length(uv().sub(0.5))));
     const a = ring.mul(float(1).sub(life)).mul(rainU.intensity).mul(0.5).mul(smoothstep(hash(id.mul(2.2)).sub(0.05), hash(id.mul(2.2)), rainU.intensity));
-    m.colorNode = vec4(vec3(0.9, 0.92, 0.95).mul(float(atmo.lightE).mul(1 / Math.PI)), a);
+    // opacityNode carries the splash alpha; keep colorNode alpha at 1 so it is not squared twice
+    m.colorNode = vec4(vec3(0.9, 0.92, 0.95).mul(float(atmo.lightE).mul(1 / Math.PI)), 1.0);
     m.opacityNode = a;
     const sprite = new THREE.Sprite(m);
     (sprite as unknown as { count: number }).count = count;
