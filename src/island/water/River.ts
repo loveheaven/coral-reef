@@ -110,9 +110,9 @@ export class River {
     this.group.visible = !far;
   }
 
-  /** full under 50 m, fading out to nothing at 65 m */
+  /** full on around the plunge pool (< 35 m), fading out to nothing at 50 m (dynamic falls FX off elsewhere) */
   setFxDistance(distance: number) {
-    const t = Math.min(1, Math.max(0, (65 - distance) / 15));
+    const t = Math.min(1, Math.max(0, (50 - distance) / 15));
     const fade = t * t * (3 - 2 * t);
     riverFxU.fade.value = fade;
     const on = fade > 0.001;
@@ -789,7 +789,9 @@ export class River {
       // and the whole curtain breathing on two unrelated periods
       const surge = sin(t.mul(1.37)).mul(sin(t.mul(0.53).add(1.1))).mul(0.3).add(0.85);
       const strength = mist ? select(veil, float(0.22), select(low, float(0.75), float(0.45))) : sc(10.3).mul(0.6).add(0.7).mul(surge).mul(0.8);
-      const fade = varying(smoothstep(0.0, mist ? 0.12 : 0.05, age).mul(pow(float(1).sub(age), mist ? 1.2 : 1.6)).mul(smoothstep(1.5, 6, length(p.sub(camL)))).mul(strength));
+      // (only fade particles that are essentially on the lens: fading everything within 6 m hid the whole splash and
+      // mist curtain as soon as you stood in the pool in front of the falls)
+      const fade = varying(smoothstep(0.0, mist ? 0.12 : 0.05, age).mul(pow(float(1).sub(age), mist ? 1.2 : 1.6)).mul(smoothstep(0.4, 2.4, length(p.sub(camL)))).mul(strength));
       const tex = varying(vec2(sc(9.2), sc(9.7)));
       const r = length(uv().sub(0.5)).mul(2);
       const lump = texture(laceTex, uv().mul(mist ? 0.18 : 0.3).add(tex)).b;
