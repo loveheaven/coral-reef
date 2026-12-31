@@ -388,6 +388,15 @@ export function createSwimmer({
       }
       return Math.min(1, Math.hypot(velocity.x, velocity.z) / WALK_SPEED);
     }
+    // A swimmer left above the sea fallback (the water lookup ended between two inland bodies) would otherwise stay
+    // floating on waveHeight = 0 and sink through the island: step onto the dry land where we still are above it.
+    const lostInland = wy < 5 && position.y > 5 && Number.isFinite(ground) && ground > 5;
+    if (lostInland && state !== 'walk' && state !== 'dive' && state !== 'fall' && position.y < ground + EYE_HEIGHT + 0.55) {
+      setState('walk');
+      position.y = ground + EYE_HEIGHT;
+      velocity.y = 0;
+      return 0;
+    }
     // wading ashore: once the sand rises to your chest, step out onto the land.
     // Do not snap up onto raised decks/viaducts (4m above the water): only a low shoreline (<= 0.8m above the sea) is climbable.
     // only step out onto a gently sloped bank: steep rock faces (the falls escarpment) are not walkable shore

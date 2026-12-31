@@ -182,8 +182,14 @@ async function main() {
     const pl = projectIsland.hf.meta.pool;
     const d = Math.hypot(lx - pl.p[0], lz - pl.p[1]);
     if (d < pl.r + 1.0) return pl.level;
-    // only extend past the basin rim over rock (the falls foot), never over the low cascade channel beyond it
-    if (d < pl.r + 3.5 && projectIsland.hf.height(lx, lz) > pl.level - 1.0) return pl.level;
+    // only extend past the basin rim over rock that actually rises above the pool surface (the falls foot); the low
+    // cascade channel / submerged shelf keeps the river water it is drawn with
+    if (d < pl.r + 3.5) {
+      if (projectIsland.hf.height(lx, lz) <= pl.level) return -Infinity;
+      const rw = riverWaterAt(lx, lz);
+      if (rw > -Infinity && rw <= pl.level) return -Infinity;
+      return pl.level;
+    }
     return -Infinity;
   };
   const riverWaterAt = (lx, lz) => {
@@ -207,12 +213,19 @@ async function main() {
     }
     return bestD < Infinity ? best : -Infinity;
   };
+  // The cascade is a river channel that cuts across the lake's expanded shore ellipse: where its water is higher than
+  // the lake it must win over the lake lookup (otherwise the bed/water switch to lake level and a walker turns into a
+  // floating avatar buried under the cascade). Lake-level river samples (the old outlet course) stay lake water.
+  const riverStreamAt = (lx, lz) => {
+    const rw = riverWaterAt(lx, lz);
+    return rw > -Infinity && (!inLake(lx, lz) || rw > LAKE.level + 0.05) ? rw : -Infinity;
+  };
   const islandGround = (x, z) => {
     const reef = islandGroundAt(x, z);
     const [lx, lz] = toIslandLocal(x, z);
     let ported = projectIsland.hf.height(lx, lz);
     if (inLake(lx, lz)) {
-      if (ported < LAKE.level - 0.3) ported = -Infinity;
+      if (riverStreamAt(lx, lz) === -Infinity && ported < LAKE.level - 0.3) ported = -Infinity;
     } else {
       const pw = poolWaterAt(lx, lz);
       if (pw > -Infinity && ported < pw - 0.3) ported = -Infinity;
@@ -246,11 +259,11 @@ async function main() {
   };
   const waterHeight = (x, z, time) => {
     const [lx, lz] = toIslandLocal(x, z);
-    if (inLake(lx, lz)) return lakeSurfaceAt(lx, lz, time);
     const pw = poolSurfaceAt(lx, lz);
     if (pw > -Infinity) return pw + 0.01;
-    const rw = riverWaterAt(lx, lz);
+    const rw = riverStreamAt(lx, lz);
     if (rw > -Infinity) return rw + 0.01;
+    if (inLake(lx, lz)) return lakeSurfaceAt(lx, lz, time);
     return waveHeight(x, z, time);
   };
   const lakeBoat = await createLakeBoat({ scene, camera, hf: projectIsland.hf, canvas, renderer });
@@ -263,11 +276,11 @@ async function main() {
     const [lx, lz] = toIslandLocal(x, z);
     // all island fresh water is no-dive: diving hides the avatar under the surface, which made deep river pockets look
     // as if Sasha vanished on entry
-    return inLake(lx, lz) || poolSurfaceAt(lx, lz) > -Infinity || riverWaterAt(lx, lz) > -Infinity;
+    return poolSurfaceAt(lx, lz) > -Infinity || riverStreamAt(lx, lz) > -Infinity || inLake(lx, lz);
   };
   const wadeDepth = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return !inLake(lx, lz) && riverWaterAt(lx, lz) > -Infinity ? 0.9 : 0.35;
+    return riverStreamAt(lx, lz) > -Infinity ? 0.9 : 0.35;
   };
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater, wadeDepth });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, boat: lakeBoat });
@@ -630,6 +643,7 @@ async function main() {
     renderer, scene, camera, world, post, swimmer, sashaAvatar, turtle, fishes, schools, particles, anemones,
     reef, lights, caustics, surface, island, systems, senses, audio, quality: qualityName,
     projectIsland, islandWater, timeState, weatherState, overviewState, islandGround, sandAt, lakeBoat, LAKE,
+    waterHeight, inlandWater, wadeDepth,
     freeze() { world.frozen = true; },
     renderMirrorPass,
     setLakeMirror(on) { mirrorEnabled = !!on; },
