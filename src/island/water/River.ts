@@ -523,7 +523,7 @@ export class River {
     const wSlope = clamp(vec2(
       hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
       hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
-    ).mul(float(0.65).mul(wakePatchU.invCell)).mul(wIn).mul(wRange), vec2(-0.65), vec2(0.65));
+    ).mul(float(0.5).mul(wakePatchU.invCell)).mul(wIn).mul(wRange), vec2(-0.5), vec2(0.5));
     // displace the lake surface geometrically by the wake height (sierra water.js: world.y += wakeMap.r * wakeGain,
     // motor gain .61), so the diverging shoulders exist as real crests instead of only a normal perturbation
     const qv = positionLocal.xz;
@@ -535,7 +535,7 @@ export class River {
     const dBv = qv.sub(wakePatchU.boat);
     const wRangeV = float(1).sub(smoothstep(16.0, 100.0, dot(dBv, dBv)));
     // sierra wakeGain (motor .61, reduced to .37 past ~6 m) with a small visibility factor for our coarser lattice
-    const wakeGain = float(0.61).mul(float(1).sub(smoothstep(12.0, 36.0, dot(dBv, dBv)).mul(0.39))).mul(1.45);
+    const wakeGain = float(0.61).mul(float(1).sub(smoothstep(12.0, 36.0, dot(dBv, dBv)).mul(0.39)));
     const wHV = mix(texture(wakeRT0.texture, patchUVv), texture(wakeRT1.texture, patchUVv), wakePatchU.which)
       .x.mul(wInV).mul(wakeGain).mul(wRangeV);
     m.positionNode = positionLocal.add(vec3(0, wHV, 0));
@@ -580,7 +580,7 @@ export class River {
     const mNdc = mClip.xy.div(mClip.w.max(1e-4));
     // wave normals warp the mirror lookup (the flat water keeps the old tiny offset; a fresh wake slope ~0.3 gives
     // a pronounced wave distortion instead of an unchanged reflection)
-    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.16), N0.z.negate().mul(0.16)));
+    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.10), N0.z.negate().mul(0.10)));
     const mUvRaw = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
     // Do not fade the mirror to flat sky in a 6% screen border: that painted blue vertical bands along the left/right
     // edges and a blue band along the bottom whenever the lake surface reached the screen border. Clamp to the last
@@ -617,7 +617,7 @@ export class River {
     const wCrest = smoothstep(0.028, 0.085, wH);
     const wTrough = smoothstep(0.022, 0.075, wH.negate());
     const waterBase: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));
-    const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.36))).add(vec3(0.05, 0.068, 0.065).mul(wCrest));
+    const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.16))).add(vec3(0.016, 0.022, 0.021).mul(wCrest));
     const foamCol = vec3(0.60, 0.69, 0.68).mul(mix(float(0.60), float(1.08), grain));
     const foamAll = max(foam, wDensity);
     const surface = mix(mix(water, vec3(0.84, 0.88, 0.88), foam), foamCol, wDensity);
@@ -631,7 +631,7 @@ export class River {
     m.emissiveNode = bed.mul(float(1).sub(F)).mul(notFoam).mul(waveDark)
       .add(mirror.mul(F).mul(notFoam).mul(waveDark))
       .add(water.mul(skyE).mul(notFoam))
-      .add(vec3(0.075, 0.10, 0.097).mul(wCrest).mul(notFoam).mul(skyE))
+      .add(vec3(0.022, 0.030, 0.029).mul(wCrest).mul(notFoam).mul(skyE))
       .add(foamCol.mul(wDensity).mul(skyE))
       .add(vec3(0.84, 0.88, 0.88).mul(foam).mul(skyE));
     m.opacityNode = lakeMask;
