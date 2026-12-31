@@ -517,10 +517,13 @@ export class River {
     // sierra wavelet(): (left - right) * 0.48 / cell, clamped to +/-0.57; this is the proper height-field normal sign
     // amplified a little over sierra's 0.48/cell (our mesh is coarser than their 0.17 m near-hull refinement, so the
     // normal field carries the short crests)
+    // keep the rendered wave field near the boat: fade the displacement / normal / crest shading out over ~5-13 m
+    const dB = q.sub(wakePatchU.boat);
+    const wRange = float(1).sub(smoothstep(25.0, 160.0, dot(dB, dB)));
     const wSlope = clamp(vec2(
       hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
       hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
-    ).mul(float(1.2).mul(wakePatchU.invCell)).mul(wIn), vec2(-1.2), vec2(1.2));
+    ).mul(float(0.65).mul(wakePatchU.invCell)).mul(wIn).mul(wRange), vec2(-0.65), vec2(0.65));
     // displace the lake surface geometrically by the wake height (sierra water.js: world.y += wakeMap.r * wakeGain,
     // motor gain .61), so the diverging shoulders exist as real crests instead of only a normal perturbation
     const qv = positionLocal.xz;
@@ -529,8 +532,12 @@ export class River {
       .mul(smoothstep(0.0, 0.02, patchUVv.y)).mul(smoothstep(1.0, 0.98, patchUVv.y));
     // the wake targets store signed height biased by +0.25 (see boatWake.ts); heights are relative to it. The
     // displacement is amplified for our coarser lake lattice so the crests read clearly beside the boat.
+    const dBv = qv.sub(wakePatchU.boat);
+    const wRangeV = float(1).sub(smoothstep(25.0, 160.0, dot(dBv, dBv)));
+    // sierra wakeGain (motor .61, reduced to .37 past ~6 m) with a small visibility factor for our coarser lattice
+    const wakeGain = float(0.61).mul(float(1).sub(smoothstep(12.0, 36.0, dot(dBv, dBv)).mul(0.39))).mul(1.45);
     const wHV = mix(texture(wakeRT0.texture, patchUVv), texture(wakeRT1.texture, patchUVv), wakePatchU.which)
-      .x.mul(wInV).mul(2.2);
+      .x.mul(wInV).mul(wakeGain).mul(wRangeV);
     m.positionNode = positionLocal.add(vec3(0, wHV, 0));
     const lakeMask = Fn(() => {
       Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.30 * 1.30));
@@ -573,7 +580,7 @@ export class River {
     const mNdc = mClip.xy.div(mClip.w.max(1e-4));
     // wave normals warp the mirror lookup (the flat water keeps the old tiny offset; a fresh wake slope ~0.3 gives
     // a pronounced wave distortion instead of an unchanged reflection)
-    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.28), N0.z.negate().mul(0.28)));
+    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.16), N0.z.negate().mul(0.16)));
     const mUvRaw = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
     // Do not fade the mirror to flat sky in a 6% screen border: that painted blue vertical bands along the left/right
     // edges and a blue band along the bottom whenever the lake surface reached the screen border. Clamp to the last
@@ -605,7 +612,7 @@ export class River {
     const bubbleCol = vec3(0.05, 0.11, 0.125).add(vec3(0.075, 0.115, 0.10).mul(grain));
     // wave form: light the crests and darken the troughs from the signed wake height so the wave bands read clearly
     // even when the surface is viewed against a uniform sky/reflection
-    const wH = wS.x.mul(wIn);
+    const wH = wS.x.mul(wIn).mul(wRange);
     const wCrest = smoothstep(0.006, 0.055, wH);
     const wTrough = smoothstep(0.006, 0.055, wH.negate());
     const waterBase: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));

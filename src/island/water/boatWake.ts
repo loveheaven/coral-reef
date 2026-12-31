@@ -36,6 +36,7 @@ export const wakePatchU = {
   cell: uniform(WAKE_CELL),
   invCell: uniform(1 / WAKE_CELL),
   which: uniform(0),
+  boat: uniform(new THREE.Vector2()),
 };
 
 // shared simulation uniforms
@@ -95,7 +96,9 @@ function buildMaterial(priorTex) {
   const hop = U.longHop.xy.div(U.span);
   const hPlus = select(readMask, texture(priorTex, uv0.add(hop)), ZERO).x;
   const hMinus = select(readMask, texture(priorTex, uv0.sub(hop)), ZERO).x;
-  const spread = U.longHop.z.mul(hPlus.add(hMinus).sub(state.x.mul(2)));
+  // scaled down from sierra's full coefficient: at full strength the long stencil radiated large swells across the
+  // whole 38 m patch, which read as a wake covering the entire lake instead of trailing behind the boat
+  const spread = U.longHop.z.mul(0.35).mul(hPlus.add(hMinus).sub(state.x.mul(2)));
   let velocity = float(0.9855).mul(state.y).add(U.c2.mul(SHORT_PART).mul(lap)).add(spread);
   let foam = air.mul(0.983);
   let energy = state.w;
@@ -243,6 +246,7 @@ function setPose(x, z, s, c) {
   oz += sz * WAKE_CELL;
   U.shift.value.set(sx / WAKE_N, sz / WAKE_N);
   U.pose.value.set(x - ox, z - oz, s, c);
+  wakePatchU.boat.value.set(x, z);
   wakePatchU.origin.value.set(ox, oz);
 }
 
