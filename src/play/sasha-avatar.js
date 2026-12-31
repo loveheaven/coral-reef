@@ -307,16 +307,19 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
     if (state === 'walk') {
       rootY = pos.y - EYE_HEIGHT;
       targetY = rootY + LOOK_HEIGHT;
-    } else if (state === 'dive' || state === 'fall') {
-      rootY = Math.max(wave + SWIM_FLOAT, pos.y - EYE_HEIGHT);
-      targetY = rootY + 0.95;
     } else {
-      rootY = wave + THREE.MathUtils.lerp(-TREAD_SINK, SWIM_FLOAT, swimMix);
-      // in shallow water the upright treading pose (root 1.18 m under the waterline) would put her feet/legs below
-      // the bed (e.g. the lake's east inlet ~0.8 m deep): keep the root on the bottom instead
       const bed = waterBottom(pos.x, pos.z);
-      if (Number.isFinite(bed)) rootY = Math.max(rootY, bed + 0.02);
-      targetY = wave + 0.05;
+      if (state === 'dive' || state === 'fall') {
+        rootY = Math.max(wave + SWIM_FLOAT, pos.y - EYE_HEIGHT);
+        if (Number.isFinite(bed)) rootY = Math.max(rootY, bed + 0.02);
+        targetY = rootY + 0.95;
+      } else {
+        rootY = wave + THREE.MathUtils.lerp(-TREAD_SINK, SWIM_FLOAT, swimMix);
+        // in shallow water the upright treading pose (root 1.18 m under the waterline) would put her feet/legs below
+        // the bed: keep the root on the bottom instead
+        if (Number.isFinite(bed)) rootY = Math.max(rootY, bed + 0.02);
+        targetY = wave + 0.05;
+      }
     }
     holder.position.set(pos.x, rootY, pos.z);
 

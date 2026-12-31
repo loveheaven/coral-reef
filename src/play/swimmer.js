@@ -70,6 +70,17 @@ export function createSwimmer({
     const gl = Math.hypot(gx, gz);
     return { gx, gz, gl, ny: 1 / Math.sqrt(1 + gx * gx + gz * gz) };
   };
+  // Body radius used to keep the avatar out of walls / rock faces instead of only testing the centre point
+  const BODY_RADIUS = 0.35;
+  const RADIAL = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  /** true when the ring around (x, z) stays at or below maxY (no wall / rock face inside the body radius) */
+  const bodyClear = (x, z, maxY) => {
+    for (const [ax, az] of RADIAL) {
+      const g = groundAt(x + ax * BODY_RADIUS, z + az * BODY_RADIUS);
+      if (Number.isFinite(g) && g > maxY) return false;
+    }
+    return true;
+  };
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
   const touchMove = { x: 0, y: 0 };
@@ -331,6 +342,17 @@ export function createSwimmer({
           nx = ox + velocity.x * dt; nz = oz + velocity.z * dt;
         }
       }
+      // keep the body radius out of steep banks / rock faces: if the candidate puts the ring into a wall, slide
+      // along the single axes or stop instead of entering it
+      const stepTop = ground + MAX_STEP;
+      if (!bodyClear(nx, nz, stepTop)) {
+        const okX = bodyClear(nx, oz, stepTop);
+        const okZ = bodyClear(ox, nz, stepTop);
+        const mx = nx - ox, mz = nz - oz;
+        if (okX && (!okZ || Math.abs(mx) >= Math.abs(mz))) { nx = ox + mx; nz = oz; }
+        else if (okZ) { nx = ox; nz = oz + mz; }
+        else { nx = ox; nz = oz; velocity.x = 0; velocity.z = 0; }
+      }
       position.x = nx;
       position.z = nz;
       const g2 = groundAt(position.x, position.z);
@@ -448,10 +470,14 @@ export function createSwimmer({
     const wasX = position.x, wasZ = position.z;
     position.addScaledVector(velocity, dt);
     if (state === 'float' || state === 'under') {
-      // rock walls / steep banks above the waterline are solid: do not swim through cliffs or the falls face
-      const gNew = groundAt(position.x, position.z);
+      // rock walls / steep banks reaching the waterline are solid: keep the body radius out of them (a centre-point
+      // test let half the body enter the bank/rock face)
       const wNew = waterAt(position.x, position.z, time);
-      if (Number.isFinite(gNew) && gNew > wNew + 0.9) {
+      // a low bank that only reaches a few centimetres above the waterline is still walkable shore (the walk-out
+      // check takes over once it is shallow); only rock faces rising clear of the water are walls
+      const limit = wNew + 0.1;
+      const gNew = groundAt(position.x, position.z);
+      if ((Number.isFinite(gNew) && gNew > limit) || !bodyClear(position.x, position.z, limit)) {
         position.x = wasX;
         position.z = wasZ;
         velocity.x = 0;

@@ -274,12 +274,9 @@ async function main() {
     // as if Sasha vanished on entry
     return poolSurfaceAt(lx, lz) > -Infinity || riverStreamAt(lx, lz) > -Infinity || inLake(lx, lz);
   };
-  // Fresh water is waded on the bed up to 1 m deep (the old river channel and the lake's shallows/east inlet);
-  // deeper water is swimming. The sea shore keeps the original shallow wade limit.
-  const wadeDepth = (x, z) => {
-    const [lx, lz] = toIslandLocal(x, z);
-    return poolSurfaceAt(lx, lz) > -Infinity || riverStreamAt(lx, lz) > -Infinity || inLake(lx, lz) ? 1.0 : 0.35;
-  };
+  // One rule for every water body (sea, lake, pool, river): stand on the bed while the water is at most 0.35 m deep,
+  // swim above that. The avatar's root is kept on the bed in shallow float water so nothing sinks into the ground.
+  const wadeDepth = () => 0.35;
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater, wadeDepth });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, waterBottom, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
