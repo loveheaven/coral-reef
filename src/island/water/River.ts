@@ -8,7 +8,7 @@ import { aoCoverMRT, effectMRT } from '../core/fx';
 import * as THREE from 'three/webgpu';
 import {
   abs, attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, cos, dot, exp, float, floor, Fn,
-  getScreenPosition, length, max, min, mix, mx_noise_float, normalize, positionWorld, positionView, pow, screenUV, select,
+  getScreenPosition, length, max, min, mix, mx_noise_float, normalize, positionLocal, positionWorld, positionView, pow, screenUV, select,
   smoothstep, sqrt, transformNormalToView, uniform, uv, vec2, vec3, vec4, viewportSharedTexture, sin, fract, hash,
   instanceIndex, reflect, texture, varying, normalWorldGeometry, faceDirection, Discard, type N,
 } from '../core/tsl';
@@ -458,7 +458,9 @@ export class River {
 
   private buildLake() {
     const cx = LAKE.p[0], cz = LAKE.p[1], mx = LAKE.rx + 12, mz = LAKE.rz + 12;
-    const step = 2.5;
+    // 0.8 m lattice: resolves the ~4 m boat wake crests (displaced in the vertex shader); the old 2.5 m grid would
+    // alias them away and leave only the foam visible
+    const step = 0.8;
     const nx = Math.ceil((2 * mx) / step), nz = Math.ceil((2 * mz) / step);
     const pos: number[] = [], idx: number[] = [];
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
@@ -512,10 +514,20 @@ export class River {
       texture(wakeRT1.texture, patchUV.add(off as never)).x,
       wWhich,
     );
-    const wSlope = vec2(
-      hAt(vec2(we.x, 0)).sub(hAt(vec2(we.x.negate(), 0))),
-      hAt(vec2(0, we.y)).sub(hAt(vec2(0, we.y.negate()))),
-    ).mul(float(0.5).mul(wakePatchU.invCell)).mul(wIn);
+    // sierra wavelet(): (left - right) * 0.48 / cell, clamped to +/-0.57; this is the proper height-field normal sign
+    const wSlope = clamp(vec2(
+      hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
+      hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
+    ).mul(float(0.48).mul(wakePatchU.invCell)).mul(wIn), vec2(-0.57), vec2(0.57));
+    // displace the lake surface geometrically by the wake height (sierra water.js: world.y += wakeMap.r * wakeGain,
+    // motor gain .61), so the diverging shoulders exist as real crests instead of only a normal perturbation
+    const qv = positionLocal.xz;
+    const patchUVv = qv.sub(wakePatchU.origin).mul(wakePatchU.invExtent).add(0.5);
+    const wInV = smoothstep(0.0, 0.02, patchUVv.x).mul(smoothstep(1.0, 0.98, patchUVv.x))
+      .mul(smoothstep(0.0, 0.02, patchUVv.y)).mul(smoothstep(1.0, 0.98, patchUVv.y));
+    const wHV = mix(texture(wakeRT0.texture, patchUVv), texture(wakeRT1.texture, patchUVv), wakePatchU.which)
+      .x.mul(wInV).mul(0.61);
+    m.positionNode = vec3(positionLocal.x, positionLocal.y.add(wHV), positionLocal.z);
     const lakeMask = Fn(() => {
       Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.30 * 1.30));
       Discard(ground.greaterThan(LAKE.level + 0.03));
@@ -537,7 +549,7 @@ export class River {
     const wChop = texture(laceTex, q.div(1.15).add(vec2(t.mul(0.09), t.mul(-0.07))));
     const wAct = smoothstep(0.04, 0.6, wFoam.add(wAir.mul(0.6)));
     slope = slope.add(vec2(wChop.g.sub(0.5), wChop.b.sub(0.5)).mul(wAct.mul(0.34)));
-    slope = slope.add(wSlope.mul(0.75));
+    slope = slope.add(wSlope);
     const N0 = normalize(vec3(slope.x, 1, slope.y));
     const V = normalize(camL.sub(p));
     const NdotV = clamp(dot(N0, V), 0, 1);
@@ -555,7 +567,9 @@ export class River {
     const skyRefl = skyColor(normalize(vec3(R.x.negate(), max(R.y, 0.03), R.z.negate()))).mul(0.92);
     const mClip = lakeMirrorU.viewProj.mul(vec4(wp, 1));
     const mNdc = mClip.xy.div(mClip.w.max(1e-4));
-    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.03), N0.z.negate().mul(0.03)));
+    // wave normals warp the mirror lookup (the flat water keeps the old tiny offset; a fresh wake slope ~0.3 gives
+    // a pronounced wave distortion instead of an unchanged reflection)
+    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.085), N0.z.negate().mul(0.085)));
     const mUv = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
     const mOn = smoothstep(0.0, 0.06, mUv.x).mul(smoothstep(1.0, 0.94, mUv.x))
       .mul(smoothstep(0.0, 0.06, mUv.y)).mul(smoothstep(1.0, 0.94, mUv.y))
@@ -574,7 +588,10 @@ export class River {
     const wClump = texture(laceTex, q.div(0.8).add(vec2(t.mul(-0.07), t.mul(0.06)))).g;
     const wFilm = texture(laceTex, q.div(0.45).add(vec2(t.mul(0.09), t.mul(-0.08)))).b;
     const grain = wGrain.mul(0.5).add(wClump.mul(0.3)).add(wFilm.mul(0.2));
-    const fresh = smoothstep(0.28, 0.62, wFoam).mul(smoothstep(0.25, 0.72, grain.add(wFoam.mul(0.15))));
+    // sierra propellerWash: fresh aerated patches need both the surface film and entrained air underneath
+    // (breaking); older foam survives only as islands where the film is still dense
+    const wBreaking = smoothstep(0.109, 0.348, wAir).mul(smoothstep(0.034, 0.157, wFoam));
+    const fresh = smoothstep(0.28, 0.62, wFoam).mul(smoothstep(0.25, 0.72, grain.add(wFoam.mul(0.15)))).mul(wBreaking);
     const aged = smoothstep(0.42, 0.78, grain.mul(0.65).add(wClump.mul(0.35)).add(wAir.mul(0.15))).mul(smoothstep(0.06, 0.34, wFoam));
     const wDensity = fresh.max(aged.mul(0.72)).mul(0.46);
     const wAirMix = clamp(wAir.mul(0.85), 0, 0.62);

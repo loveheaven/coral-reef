@@ -52,6 +52,7 @@ const U = {
   boil: uniform(new THREE.Vector2(0, 0)),
   speedHead: uniform(0),
   tipTransfer: uniform(new THREE.Vector2(1, 1)),
+  longHop: uniform(new THREE.Vector3()),
 };
 
 function buildMaterial(priorTex) {
@@ -79,10 +80,16 @@ function buildMaterial(priorTex) {
   const rim = float(1).sub(smoothstep(0.395, 0.498, max(abs(v.x.sub(0.5)), abs(v.y.sub(0.5)))));
 
   const h = float(2.0);
-  const shoal = float(0);
   const drag = float(0);
   const wet = float(1);
-  let velocity = float(0.9855).mul(state.y).add(U.c2.mul(SHORT_PART).mul(lap));
+  // The wide long-hop stencil (alternating diagonal axes every tick) separates the phase speed of the long diverging
+  // shoulders from the short crests, like sierra's motor branch. With open water (constant depth) its aperture and
+  // depth factors are 1.
+  const hop = U.longHop.xy.div(U.span);
+  const hPlus = select(readMask, texture(priorTex, uv0.add(hop)), vec4(0)).x;
+  const hMinus = select(readMask, texture(priorTex, uv0.sub(hop)), vec4(0)).x;
+  const spread = U.longHop.z.mul(hPlus.add(hMinus).sub(state.x.mul(2)));
+  let velocity = float(0.9855).mul(state.y).add(U.c2.mul(SHORT_PART).mul(lap)).add(spread);
   let foam = air.mul(0.983);
   let energy = state.w;
 
@@ -96,9 +103,6 @@ function buildMaterial(priorTex) {
   const weight = U.weight;
   const plane = smoothstep(0.43, 0.98, drive.y);
   const x = abs(q.x);
-  const f2 = U.speedHead.div(h);
-  const critical = shoal.div(float(1).add(f2.sub(1).mul(f2.sub(1)).mul(5)));
-  const wash = float(0);
   const clearance = float(1);
   const pressureLoad = drive.y.mul(float(1.2).sub(plane.mul(0.32))).mul(clearance);
   const y = q.y.add(plane.mul(0.51));
@@ -192,7 +196,7 @@ let rendererRef = null;
 let quadScene = null, quadCam = null, quad = null;
 let matA = null, matB = null;
 let active = false, cur = 0, balance = 0, ox = 0, oz = 0, lastX = 0, lastZ = 0, lastRide = -100, elapsedPrev = -1;
-let ready = false, cleared = false;
+let ready = false, cleared = false, hopBand = 0;
 
 export function initBoatWake(renderer) {
   if (ready) return;
@@ -236,7 +240,7 @@ function setPose(x, z, s, c) {
 }
 
 function resetSim(x, z, s, c, drive, weight, speedHead, throttle) {
-  ox = x; oz = z; lastX = x; lastZ = z; balance = 0; cur = 0;
+  ox = x; oz = z; lastX = x; lastZ = z; balance = 0; cur = 0; hopBand = 0;
   U.span.value = WAKE_EXTENT;
   U.dx.value = WAKE_CELL;
   U.c2.value = Math.pow(WAKE_SPEED * WAKE_STEP / WAKE_CELL, 2);
@@ -312,6 +316,12 @@ export function updateBoatWake(dt, boat) {
       U.speedHead.value = (rel * rel) / 9.81;
       U.drive.value.set(Math.max(0, Math.min(1, throttle)), Math.min(1.25, rel * 0.124), 0, elapsed);
       U.weight.value.copy(weight);
+      // long-hop stencil: same quantised 1.25 m (or diagonal) offsets sierra cycles through each 60 Hz tick
+      const dist = WAKE_CELL * Math.round(1.25 / (WAKE_CELL * (hopBand < 2 ? 1 : Math.SQRT2)));
+      const xHop = hopBand === 1 ? 0 : hopBand === 3 ? -dist : dist;
+      const zHop = hopBand === 0 ? 0 : dist;
+      U.longHop.value.set(xHop, zHop, (2 * 4.4 * WAKE_STEP * WAKE_STEP) / (xHop * xHop + zHop * zHop));
+      hopBand = (hopBand + 1) % 4;
       setPose(px, pz, s, c);
       renderStep(false);
       lastX = px; lastZ = pz;
