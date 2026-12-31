@@ -8,8 +8,8 @@ import { ISLAND_PLACEMENT } from '../island/world/placement.ts';
 import { initBoatWake, updateBoatWake, clearBoatWake } from '../island/water/boatWake.ts';
 
 const CX = LAKE.p[0], CZ = LAKE.p[1], RX = LAKE.rx, RZ = LAKE.rz, LEVEL = LAKE.level;
-// moored at the east outlet mouth, where the river that runs down to the sea enters the lake
-const MOOR = { x: 353, z: -107 };
+// moored at the lake's east inlet, where the river that runs down to the sea enters the lake
+const MOOR = { x: 385, z: -90 };
 const BOARD_RADIUS = 5;
 const ALIGHT_RADIUS = 5;
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
@@ -102,6 +102,29 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
     }
     return best;
   };
+  // nearest walkable bank behind the boat's stern (used by F: Sasha starts behind the boat)
+  const searchShoreBehind = () => {
+    const f = forwardOf(yaw);
+    const fx = f.x, fz = f.z;
+    const [lx0, lz0] = toLocal(pos.x, pos.z);
+    let best = null, bestD = Infinity;
+    for (let d = 0.5; d <= 120 && d <= bestD; d += 0.75) {
+      const ring = Math.max(8, Math.ceil((2 * Math.PI * d) / 1.5));
+      for (let k = 0; k < ring; k++) {
+        const a = (k / ring) * Math.PI * 2;
+        const lx = lx0 + Math.cos(a) * d, lz = lz0 + Math.sin(a) * d;
+        if (lakeR(lx, lz) < 1.02) continue;
+        const h = hf.height(lx, lz);
+        if (h < LEVEL + 0.05 || h > LEVEL + 6) continue;
+        const [wx, wz] = toWorld(lx, lz);
+        const dx = wx - pos.x, dz = wz - pos.z;
+        if (dx * fx + dz * fz > -0.2) continue; // strictly astern
+        const dist = Math.hypot(dx, dz);
+        if (dist < bestD) { bestD = dist; best = new THREE.Vector3(wx, h + 1.65, wz); }
+      }
+    }
+    return best;
+  };
   let shoreCache = { x: 1e9, z: 1e9, res: null };
   const findShore = (force = false) => {
     if (!force && Math.hypot(pos.x - shoreCache.x, pos.z - shoreCache.z) < 2.0) return shoreCache.res;
@@ -141,9 +164,18 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
     sw.setPose([wx, wy, wz], [lookWx, wy - 0.25, lookWz]);
     sw.release();
   };
-  // F: the bank right beside the moored boat (within boarding range)
-  const JUNCTION = { x: 354.5, z: -110 };
-  const teleportToIsland = (sw) => teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(CX, CZ));
+  // F: the bank behind the boat's stern (within boarding range), facing the boat/lake
+  const JUNCTION = { x: 388.5, z: -88 };
+  const teleportToIsland = (sw) => {
+    const p = searchShoreBehind() || findShore(true);
+    if (!p) { teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(CX, CZ)); return; }
+    stopRiding(sw);
+    clearBoatWake();
+    const f = forwardOf(yaw);
+    const lookWx = pos.x + f.x * 8, lookWz = pos.z + f.z * 8;
+    sw.setPose([p.x, p.y, p.z], [lookWx, p.y - 0.25, lookWz]);
+    sw.release();
+  };
   const teleportToSpawn = (sw) => {
     const [lx, lz] = SPAWN.player;
     teleportTo(sw, lx, lz, ISLAND_PLACEMENT.x - lx - 10, ISLAND_PLACEMENT.z - lz);
