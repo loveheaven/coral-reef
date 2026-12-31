@@ -95,9 +95,7 @@ function buildMaterial(priorTex) {
   const hop = U.longHop.xy.div(U.span);
   const hPlus = select(readMask, texture(priorTex, uv0.add(hop)), ZERO).x;
   const hMinus = select(readMask, texture(priorTex, uv0.sub(hop)), ZERO).x;
-  // NOTE: the long-hop wide term was found to feed a slow uniform negative drift in this port (mean height fell
-  // linearly over the patch); keep the stencil off until the term is re-derived, the pressure lobes still radiate.
-  const spread = float(0);
+  const spread = U.longHop.z.mul(hPlus.add(hMinus).sub(state.x.mul(2)));
   let velocity = float(0.9855).mul(state.y).add(U.c2.mul(SHORT_PART).mul(lap)).add(spread);
   let foam = air.mul(0.983);
   let energy = state.w;
