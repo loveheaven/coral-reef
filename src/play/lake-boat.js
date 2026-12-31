@@ -280,11 +280,39 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
         Math.max(LEVEL + 0.45, LEVEL + 0.36 + se * camDist + bob * 0.5),
         pos.z + Math.cos(camAng) * camDist * ce,
       );
+      const aimY = LEVEL + 0.55 + 0.45 * ce * orbitZoom;
+      tmpLook.set(pos.x + f2.x * 0.2, aimY + bob * 0.2, pos.z + f2.z * 0.2);
+      // The orbit camera can swing behind a bank/rock wall; pull it in front of the terrain along the look ray so it
+      // never ends up inside or behind the cliff (heightfield check, same idea as the walking camera).
+      {
+        const px = tmpLook.x, py = aimY + 0.35, pz = tmpLook.z;
+        let hit = -1;
+        const steps = 14;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const sx = px + (tmpCam.x - px) * t, sy = py + (tmpCam.y - py) * t, sz = pz + (tmpCam.z - pz) * t;
+          const [lx, lz] = toLocal(sx, sz);
+          const g = hf.height(lx, lz);
+          if (Number.isFinite(g) && g + 0.45 > sy) { hit = i; break; }
+        }
+        if (hit >= 0) {
+          const t = Math.max(0.12, (hit - 1) / steps);
+          tmpCam.x = px + (tmpCam.x - px) * t;
+          tmpCam.y = py + (tmpCam.y - py) * t;
+          tmpCam.z = pz + (tmpCam.z - pz) * t;
+          const [lx, lz] = toLocal(tmpCam.x, tmpCam.z);
+          const g = hf.height(lx, lz);
+          if (Number.isFinite(g)) tmpCam.y = Math.max(tmpCam.y, g + 0.45);
+        }
+      }
       camera.position.x = damp(camera.position.x, tmpCam.x, 14, dt);
       camera.position.y = damp(camera.position.y, tmpCam.y, 14, dt);
       camera.position.z = damp(camera.position.z, tmpCam.z, 14, dt);
-      const aimY = LEVEL + 0.55 + 0.45 * ce * orbitZoom;
-      tmpLook.set(pos.x + f2.x * 0.2, aimY + bob * 0.2, pos.z + f2.z * 0.2);
+      {
+        const [clx, clz] = toLocal(camera.position.x, camera.position.z);
+        const cg = hf.height(clx, clz);
+        if (Number.isFinite(cg) && camera.position.y < cg + 0.4) camera.position.y = cg + 0.4;
+      }
       camera.lookAt(tmpLook);
       const fov = 76 - 4 * landscape;
       if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = damp(camera.fov, fov, 3, dt); camera.updateProjectionMatrix(); }
