@@ -23,7 +23,7 @@ const dampAngle = (a, b, rate, dt) => {
   return a + d * (1 - Math.exp(-rate * dt));
 };
 
-export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt = waveHeight, boat = null }) {
+export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt = waveHeight, waterBottom = () => -Infinity, boat = null }) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.loadAsync(beachAssets.sasha.url);
   const scene = gltf.scene;
@@ -312,6 +312,10 @@ export async function createSashaAvatar({ camera, swimmer, islandGround, sandAt,
       targetY = rootY + 0.95;
     } else {
       rootY = wave + THREE.MathUtils.lerp(-TREAD_SINK, SWIM_FLOAT, swimMix);
+      // in shallow water the upright treading pose (root 1.18 m under the waterline) would put her feet/legs below
+      // the bed (e.g. the lake's east inlet ~0.8 m deep): keep the root on the bottom instead
+      const bed = waterBottom(pos.x, pos.z);
+      if (Number.isFinite(bed)) rootY = Math.max(rootY, bed + 0.02);
       targetY = wave + 0.05;
     }
     holder.position.set(pos.x, rootY, pos.z);

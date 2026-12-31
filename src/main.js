@@ -283,7 +283,7 @@ async function main() {
     return riverStreamAt(lx, lz) > -Infinity ? 0.9 : 0.35;
   };
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater, wadeDepth });
-  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, boat: lakeBoat });
+  const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, waterBottom, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
   scene.add(sashaAvatar.footprints);
   senses.listen(swimmer);
