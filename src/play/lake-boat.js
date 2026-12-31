@@ -236,7 +236,9 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
       const shallowAhead = hf.height(alx, alz) > LEVEL - 0.55 ? 1 : 0;
       if (target > 0) target *= 1 - 0.55 * Math.max(assist, shallowAhead);
       const helm = Math.max(0.32, 0.37 + 0.58 * Math.min(1, sp0 / 2.5) - 0.023 * sp0);
-      const turn = -inp.strafe * helm * Math.min(1, sp0 / 0.6) * Math.sign(speed || 1);
+      // Keep some rudder authority at very low speed, otherwise a boat pushed against a shallow bank can never
+      // turn away (the old min(1, sp0/0.6) went to zero exactly when the collision damped the speed to zero).
+      const turn = -inp.strafe * helm * Math.min(1, Math.max(0.35, sp0 / 0.6)) * Math.sign(speed || 1);
       yaw += turn * dt;
       speed += THREE.MathUtils.clamp((target - speed) * 1.33 - 0.39 * speed * turn * turn, -4.6, 3.6) * dt;
       if (Math.abs(speed) < 0.01) speed = 0;
@@ -260,7 +262,15 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
         const tx = pos.x + nxN * tang, tz = pos.z + nzN * tang;
         const [tlx, tlz] = toLocal(tx, tz);
         if ((lakeR(tlx, tlz) <= 0.985 || inInlet(tlx, tlz)) && hf.height(tlx, tlz) <= LEVEL - 0.28) { pos.x = tx; pos.z = tz; }
-        speed *= 0.55;
+        else {
+          // Bounce gently off the shore toward open water so the hull never pins itself against a shallow shelf.
+          const [plx, plz] = toLocal(pos.x, pos.z);
+          const inX = CX - plx, inZ = CZ - plz, il = Math.hypot(inX, inZ) || 1;
+          pos.x += (inX / il) * 0.9 * dt;
+          pos.z += (inZ / il) * 0.9 * dt;
+        }
+        // keep way on: damping to zero killed the rudder and the tangential slide on every clamped frame
+        speed = Math.max(0.9, speed * 0.8);
       }
       // gentle bob
       const bob = Math.sin(time * 1.15 + pos.x * 0.05) * 0.025;

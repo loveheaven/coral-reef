@@ -602,29 +602,61 @@ export class River {
     // depth band turned whole swimming areas into a white net)
     const band = smoothstep(0.22, 0.03, depth).mul(smoothstep(0.0, 0.035, depth));
     const foam = band.mul(smoothstep(0.48, 0.82, fA.a.add(fB.b.mul(0.4)).div(1.4))).mul(0.45);
-    // wake: sierra-water style — fresh aerated foam rafts breaking up over textured grains, then older foam only in
-    // islands, over a light-scattering bubble cloud (milky teal) rather than a flat white sheet
+    // ---- sierra-water propellerWash: three rendering channels that make the wake read as breaking waves ----
+    // (1) aerated(): a subsurface bubble cloud scatters light under the interface;
+    // (2) foamIllumination()/core: foam is lit by the sun (dark blue-grey in shade, white in sun), and the
+    //     central prop stream is cleared of foam so the trail is not a flat sheet;
+    // (3) crestLightThrough(): forward scattering through the thin face of a breaking crest.
     const wGrain = texture(laceTex, q.div(1.9).add(vec2(t.mul(0.04), t.mul(-0.03)))).a;
     const wClump = texture(laceTex, q.div(0.8).add(vec2(t.mul(-0.07), t.mul(0.06)))).g;
     const wFilm = texture(laceTex, q.div(0.45).add(vec2(t.mul(0.09), t.mul(-0.08)))).b;
     const grain = wGrain.mul(0.5).add(wClump.mul(0.3)).add(wFilm.mul(0.2));
-    // sierra propellerWash: fresh aerated patches need both the surface film and entrained air underneath
-    // (breaking); older foam survives only as islands where the film is still dense
-    const wBreaking = smoothstep(0.109, 0.348, wAir).mul(smoothstep(0.034, 0.157, wFoam));
-    const fresh = smoothstep(0.28, 0.62, wFoam).mul(smoothstep(0.25, 0.72, grain.add(wFoam.mul(0.15)))).mul(wBreaking);
-    const aged = smoothstep(0.42, 0.78, grain.mul(0.65).add(wClump.mul(0.35)).add(wAir.mul(0.15))).mul(smoothstep(0.06, 0.34, wFoam));
-    const wDensity = fresh.max(aged.mul(0.72)).mul(0.40);
-    const wAirMix = clamp(wAir.mul(0.85), 0, 0.62);
-    const bubbleCol = vec3(0.05, 0.11, 0.125).add(vec3(0.075, 0.115, 0.10).mul(grain));
-    // wave form: light the crests and darken the troughs from the signed wake height so the wave bands read clearly
-    // even when the surface is viewed against a uniform sky/reflection
+    const mass = wClump.sub(0.5), clump = wFilm.sub(0.5), grainC = wGrain.sub(0.5);
+    const sun = normalize(atmo.sunDir);
+    // lit: direct sun visibility at this fragment (day elevation * cloud shadow)
+    const lit = smoothstep(-0.02, 0.22, atmo.sunDir.y).mul(mix(float(0.55), float(1), cloud));
+    // signed wake height and hull-local lateral / astern coordinates (for core + crest lighting)
     const wH = wS.x.mul(wIn).mul(wRange);
-    // only the strongest crests/troughs get the light/dark emphasis; weaker parallel crests stay subtle
+    const wLat = dot(dB, vec2(wakePatchU.dir.y.negate(), wakePatchU.dir.x));
+    const aft = qy.negate().sub(2.05);
+    // sierra core: the narrow central prop jet just aft of the transom carries air but almost no surface foam
+    const core = float(1).sub(smoothstep(0.27, 0.89, abs(wLat).add(grainC.mul(0.27))))
+      .mul(float(1).sub(smoothstep(0.06, 1.42, aft)));
+    // (1) aerated: milky bubble cloud below the film, its optical depth set by the entrained air
+    const wBody = clamp(wAir.mul(0.6).add(grain.sub(0.5).mul(0.28)).add(clump.mul(0.22)), 0, 1);
+    const wThick = max(float(0), wBody.sub(0.16));
+    const wTau = wThick.mul(wThick).mul(48).mul(min(thick, 0.24));
+    const wAlpha = wTau.div(wTau.add(1)).mul(wRange);
+    const wFace = clamp(float(0.63).add(max(float(0), dot(N0, sun)).mul(0.84)), 0.29, 1.46);
+    const wMint = mix(vec3(0.012, 0.046, 0.044), vec3(0.061, 0.17, 0.135), lit);
+    const wPearl = mix(vec3(0.106, 0.161, 0.164), vec3(0.36, 0.518, 0.47), lit);
+    const wBounce = mix(wMint, wPearl, smoothstep(0.544, 0.94, wBody).mul(0.82)).mul(wFace);
+    // (2) propellerWash: breaking = air underneath AND film on top; fresh rafts + older islands, core-cleared
+    // thresholds calibrated to our wake RT range (air max ~0.33, foam max ~0.22 after the chine-foam cut):
+    // sierra's .109/.348 and .034/.157 would leave almost every cell below the knee.
+    const wBreaking = smoothstep(0.055, 0.20, wAir).mul(smoothstep(0.02, 0.09, wFoam));
+    const rafts = mass.mul(0.39).add(wGrain.sub(0.5).mul(0.45)).add(wClump.sub(0.5).mul(0.36))
+      .add(clump.mul(0.57)).add(grainC.mul(0.59));
+    const fresh = smoothstep(-0.084, 0.302, rafts.add(wAir.sub(0.18).mul(0.058)));
+    const islands = wFoam.mul(0.88).add(wAir.mul(0.22)).add(mass.mul(0.65)).add(clump.mul(0.79)).add(grainC.mul(0.56));
+    const aged = smoothstep(0.12, 0.40, islands).mul(smoothstep(0.015, 0.14, wFoam.add(wAir.mul(0.145))));
+    const wDensity = float(1).sub(core.mul(0.97)).mul(max(aged.mul(0.34), fresh.mul(wBreaking).mul(0.50)));
+    // foamIllumination: shade-dark foam brightens to near white in sun, modulated by the transported grain
+    const foamLight = mix(lit, float(1), wBreaking.mul(0.08));
+    const foamCol = mix(vec3(0.15, 0.21, 0.25), vec3(0.79, 0.87, 0.864), foamLight)
+      .mul(float(0.62).add(grain.mul(0.54)).add(wClump.mul(0.19)));
+    // (3) crestLightThrough: only the thin, turbulent, sun-facing face of a breaking crest glows green
+    const tke = wAir.add(wFoam.mul(0.4));
+    const thin = smoothstep(0.006, 0.10, wH)
+      .mul(smoothstep(0.05, 0.34, tke.add(length(wSlope).mul(0.28))))
+      .mul(float(0.32).add(float(0.68).mul(smoothstep(0.1, 0.47, dot(N0, sun)))));
+    const through = smoothstep(0.09, 0.96, dot(V.negate(), sun));
+    const crestLight = vec3(0.052, 0.424, 0.316).mul(thin).mul(through).mul(lit).mul(float(1).sub(F));
+    // wave form: light crests, darken troughs from the signed wake height
     const wCrest = smoothstep(0.028, 0.085, wH);
     const wTrough = smoothstep(0.022, 0.075, wH.negate());
-    const waterBase: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));
+    const waterBase: N = mix(jade.mul(float(1).sub(T)), wBounce, wAlpha);
     const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.16))).add(vec3(0.016, 0.022, 0.021).mul(wCrest));
-    const foamCol = vec3(0.60, 0.69, 0.68).mul(mix(float(0.60), float(1.08), grain));
     const foamAll = max(foam, wDensity);
     const surface = mix(mix(water, vec3(0.84, 0.88, 0.88), foam), foamCol, wDensity);
     const notFoam = float(1).sub(foamAll);
@@ -638,6 +670,7 @@ export class River {
       .add(mirror.mul(F).mul(notFoam).mul(waveDark))
       .add(water.mul(skyE).mul(notFoam))
       .add(vec3(0.022, 0.030, 0.029).mul(wCrest).mul(notFoam).mul(skyE))
+      .add(crestLight.mul(notFoam))
       .add(foamCol.mul(wDensity).mul(skyE))
       .add(vec3(0.84, 0.88, 0.88).mul(foam).mul(skyE));
     m.opacityNode = lakeMask;
