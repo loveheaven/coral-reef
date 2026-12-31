@@ -574,10 +574,13 @@ export class River {
     // wave normals warp the mirror lookup (the flat water keeps the old tiny offset; a fresh wake slope ~0.3 gives
     // a pronounced wave distortion instead of an unchanged reflection)
     const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.28), N0.z.negate().mul(0.28)));
-    const mUv = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
-    const mOn = smoothstep(0.0, 0.06, mUv.x).mul(smoothstep(1.0, 0.94, mUv.x))
-      .mul(smoothstep(0.0, 0.06, mUv.y)).mul(smoothstep(1.0, 0.94, mUv.y))
-      .mul(select(mClip.w.greaterThan(0.01), float(1), float(0)));
+    const mUvRaw = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
+    // Do not fade the mirror to flat sky in a 6% screen border: that painted blue vertical bands along the left/right
+    // edges and a blue band along the bottom whenever the lake surface reached the screen border. Clamp to the last
+    // valid mirror texel instead so the edge reflection continues naturally; still fall back to sky only when the
+    // reflected point is behind the mirror camera.
+    const mUv = clamp(mUvRaw, vec2(0.002), vec2(0.998));
+    const mOn = select(mClip.w.greaterThan(0.01), float(1), float(0));
     const mirror: N = mix(skyRefl, texture(lakeMirrorRT.texture, mUv).rgb.mul(0.94), mOn.mul(lakeMirrorU.on));
     // shoreline lace foam
     const fA = texture(laceTex, q.div(2.3).add(vec2(t.mul(0.045), t.mul(0.03))));
