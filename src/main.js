@@ -463,7 +463,6 @@ async function main() {
       mirrorCam.position.z + mirrorFwd.z,
     );
     mirrorCam.coordinateSystem = THREE.WebGLCoordinateSystem;
-    mirrorCam.reversedDepth = false;
     mirrorCam.fov = cam.fov;
     mirrorCam.aspect = cam.aspect;
     mirrorCam.near = cam.near;
