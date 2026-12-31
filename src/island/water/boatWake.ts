@@ -59,6 +59,9 @@ function buildMaterial(priorTex) {
   m.depthTest = false;
   m.depthWrite = false;
   m.toneMapped = false;
+  // NoBlending (rather than opaque blending) keeps the alpha channel = entrained air instead of the opaque pass
+  // forcing alpha to 1, which had read back as air = 1 across the whole patch
+  m.blending = THREE.NoBlending;
   const v = uv();
   const uv0 = v.add(U.shift);
   const fresh = U.fresh.greaterThan(0.5);
