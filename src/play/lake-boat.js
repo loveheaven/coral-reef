@@ -261,13 +261,35 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
         const tang = dx * nxN + dz * nzN;
         const tx = pos.x + nxN * tang, tz = pos.z + nzN * tang;
         const [tlx, tlz] = toLocal(tx, tz);
-        if ((lakeR(tlx, tlz) <= 0.985 || inInlet(tlx, tlz)) && hf.height(tlx, tlz) <= LEVEL - 0.28) { pos.x = tx; pos.z = tz; }
+        // Every position written from a clamped frame must itself be navigable. The world->local transform is
+        // (ISLAND_PLACEMENT - world), so a local inward direction maps to MINUS that in world space; adding it
+        // directly used to push the hull into the bank a little every frame until it was inside the rock wall.
+        const navigable = (wx, wz) => {
+          const [nlx, nlz] = toLocal(wx, wz);
+          return (lakeR(nlx, nlz) <= 0.975 || inInlet(nlx, nlz)) && hf.height(nlx, nlz) <= LEVEL - 0.28;
+        };
+        if ((lakeR(tlx, tlz) <= 0.985 || inInlet(tlx, tlz)) && hf.height(tlx, tlz) <= LEVEL - 0.28 && navigable(tx, tz)) {
+          pos.x = tx; pos.z = tz;
+        }
         else {
-          // Bounce gently off the shore toward open water so the hull never pins itself against a shallow shelf.
           const [plx, plz] = toLocal(pos.x, pos.z);
           const inX = CX - plx, inZ = CZ - plz, il = Math.hypot(inX, inZ) || 1;
-          pos.x += (inX / il) * 0.9 * dt;
-          pos.z += (inZ / il) * 0.9 * dt;
+          // The push must EXCEED the attempted intrusion, otherwise the two cancel every frame and the hull sits
+          // pinned at the shallow shelf edge (measured: 0.1 m of jitter over 600 frames).
+          const push = Math.max(0.06, speed * dt * 2.5);
+          let freed = false;
+          for (const gain of [1, 2, 4]) {
+            const bx = pos.x - (inX / il) * push * gain, bz = pos.z - (inZ / il) * push * gain;
+            if (navigable(bx, bz)) { pos.x = bx; pos.z = bz; freed = true; break; }
+          }
+          // last resort: probe around for any legal water, even when the current spot is legal but pinned
+          if (!freed) {
+            for (let k = 0; k < 12; k++) {
+              const a = k * Math.PI / 6;
+              const bx = pos.x + Math.cos(a) * push * 2, bz = pos.z + Math.sin(a) * push * 2;
+              if (navigable(bx, bz)) { pos.x = bx; pos.z = bz; break; }
+            }
+          }
         }
         // keep way on: damping to zero killed the rudder and the tangential slide on every clamped frame
         speed = Math.max(0.9, speed * 0.8);
