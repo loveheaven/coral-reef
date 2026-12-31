@@ -519,7 +519,7 @@ export class River {
     // normal field carries the short crests)
     // keep the rendered wave field near the boat: fade the displacement / normal / crest shading out over ~5-13 m
     const dB = q.sub(wakePatchU.boat);
-    const wRange = float(1).sub(smoothstep(25.0, 160.0, dot(dB, dB)));
+    const wRange = float(1).sub(smoothstep(16.0, 100.0, dot(dB, dB)));
     const wSlope = clamp(vec2(
       hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
       hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
@@ -533,7 +533,7 @@ export class River {
     // the wake targets store signed height biased by +0.25 (see boatWake.ts); heights are relative to it. The
     // displacement is amplified for our coarser lake lattice so the crests read clearly beside the boat.
     const dBv = qv.sub(wakePatchU.boat);
-    const wRangeV = float(1).sub(smoothstep(25.0, 160.0, dot(dBv, dBv)));
+    const wRangeV = float(1).sub(smoothstep(16.0, 100.0, dot(dBv, dBv)));
     // sierra wakeGain (motor .61, reduced to .37 past ~6 m) with a small visibility factor for our coarser lattice
     const wakeGain = float(0.61).mul(float(1).sub(smoothstep(12.0, 36.0, dot(dBv, dBv)).mul(0.39))).mul(1.45);
     const wHV = mix(texture(wakeRT0.texture, patchUVv), texture(wakeRT1.texture, patchUVv), wakePatchU.which)
@@ -613,10 +613,11 @@ export class River {
     // wave form: light the crests and darken the troughs from the signed wake height so the wave bands read clearly
     // even when the surface is viewed against a uniform sky/reflection
     const wH = wS.x.mul(wIn).mul(wRange);
-    const wCrest = smoothstep(0.006, 0.055, wH);
-    const wTrough = smoothstep(0.006, 0.055, wH.negate());
+    // only the strongest crests/troughs get the light/dark emphasis; weaker parallel crests stay subtle
+    const wCrest = smoothstep(0.028, 0.085, wH);
+    const wTrough = smoothstep(0.022, 0.075, wH.negate());
     const waterBase: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));
-    const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.42))).add(vec3(0.075, 0.10, 0.095).mul(wCrest));
+    const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.36))).add(vec3(0.05, 0.068, 0.065).mul(wCrest));
     const foamCol = vec3(0.60, 0.69, 0.68).mul(mix(float(0.60), float(1.08), grain));
     const foamAll = max(foam, wDensity);
     const surface = mix(mix(water, vec3(0.84, 0.88, 0.88), foam), foamCol, wDensity);
@@ -630,7 +631,7 @@ export class River {
     m.emissiveNode = bed.mul(float(1).sub(F)).mul(notFoam).mul(waveDark)
       .add(mirror.mul(F).mul(notFoam).mul(waveDark))
       .add(water.mul(skyE).mul(notFoam))
-      .add(vec3(0.11, 0.145, 0.14).mul(wCrest).mul(notFoam).mul(skyE))
+      .add(vec3(0.075, 0.10, 0.097).mul(wCrest).mul(notFoam).mul(skyE))
       .add(foamCol.mul(wDensity).mul(skyE))
       .add(vec3(0.84, 0.88, 0.88).mul(foam).mul(skyE));
     m.opacityNode = lakeMask;
