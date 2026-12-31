@@ -505,8 +505,15 @@ export class River {
       .mul(smoothstep(0.0, 0.02, patchUV.y)).mul(smoothstep(1.0, 0.98, patchUV.y));
     const wWhich = wakePatchU.which;
     const wS = mix(texture(wakeRT0.texture, patchUV), texture(wakeRT1.texture, patchUV), wWhich);
-    const wFoam = wS.z.mul(wIn);
-    const wAir = wS.w.mul(wIn);
+    // Only render the wake behind the stern (qy < -1.3): suppress the wide foam/air/wave bands that used to radiate
+    // from the hull sides while the boat was moving. Computed once here so foam, air, slope, displacement and crest
+    // shading all share the same behind-stern mask.
+    const dB = q.sub(wakePatchU.boat);
+    const qy = dot(dB, wakePatchU.dir);
+    const wBehind = float(1).sub(smoothstep(-2.3, -1.3, qy));
+    const wRange = wBehind.mul(float(1).sub(smoothstep(16.0, 100.0, dot(dB, dB))));
+    const wFoam = wS.z.mul(wIn).mul(wRange);
+    const wAir = wS.w.mul(wIn).mul(wRange);
     // surface slope from the wake height field (central differences on the sim grid)
     const we = wakePatchU.texel;
     const hAt = (off: unknown) => mix(
@@ -516,14 +523,7 @@ export class River {
     );
     // sierra wavelet(): (left - right) * 0.48 / cell, clamped to +/-0.57; this is the proper height-field normal sign
     // amplified a little over sierra's 0.48/cell (our mesh is coarser than their 0.17 m near-hull refinement, so the
-    // normal field carries the short crests)
-    // keep the rendered wave field near the boat: fade the displacement / normal / crest shading out over ~5-13 m
-    const dB = q.sub(wakePatchU.boat);
-    // Only render the wake behind the stern (qy < -1.3): suppress the wide wave bands that used to radiate from the
-    // hull sides while the boat was moving.
-    const qy = dot(dB, wakePatchU.dir);
-    const wBehind = float(1).sub(smoothstep(-2.3, -1.3, qy));
-    const wRange = wBehind.mul(float(1).sub(smoothstep(16.0, 100.0, dot(dB, dB))));
+    // normal field carries the short crests). wRange (behind-stern + ~4-10 m fade) is shared with foam/air above.
     const wSlope = clamp(vec2(
       hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
       hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
