@@ -189,7 +189,7 @@ let rendererRef = null;
 let quadScene = null, quadCam = null, quad = null;
 let matA = null, matB = null;
 let active = false, cur = 0, balance = 0, ox = 0, oz = 0, lastX = 0, lastZ = 0, lastRide = -100, elapsedPrev = -1;
-let ready = false;
+let ready = false, cleared = false;
 
 export function initBoatWake(renderer) {
   if (ready) return;
@@ -259,6 +259,12 @@ export function updateBoatWake(dt, boat) {
   dt = Math.max(0, Math.min(dt, 0.08));
   if (dt <= 0) return;
   const { x, z, s, c, speed, throttle, elapsed, riding } = boat;
+  if (!cleared) {
+    // initialise both float targets to a clean (zero) state before anything samples the patch
+    resetSim(x, z, s, c, new THREE.Vector4(0, 0, 0, elapsed), new THREE.Vector4(1, 1, 0, 0), 0, 0);
+    cleared = true;
+    wakePatchU.which.value = cur;
+  }
   if (riding) lastRide = elapsed;
   const idleFor = elapsed - lastRide;
   if (!riding && (!active || idleFor > 9)) {
