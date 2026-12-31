@@ -141,9 +141,10 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
     sw.setPose([wx, wy, wz], [lookWx, wy - 0.25, lookWz]);
     sw.release();
   };
-  // F: fixed bank behind the moored boat's stern at the lake east inlet (within boarding range), facing the boat
+  // F: fixed bank behind the moored boat's stern at the lake east inlet (within boarding range), facing west across
+  // the lake (towards the lake's west side)
   const JUNCTION = { x: 386.4, z: -87.6 };
-  const teleportToIsland = (sw) => teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(MOOR.x, MOOR.z));
+  const teleportToIsland = (sw) => teleportTo(sw, JUNCTION.x, JUNCTION.z, ...toWorld(CX - RX, JUNCTION.z));
   const teleportToSpawn = (sw) => {
     const [lx, lz] = SPAWN.player;
     teleportTo(sw, lx, lz, ISLAND_PLACEMENT.x - lx - 10, ISLAND_PLACEMENT.z - lz);
