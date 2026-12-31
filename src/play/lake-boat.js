@@ -40,6 +40,25 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
   group.add(boatModel);
   scene.add(group);
 
+  // The lake-level reach of the east inlet river is navigable too, not just the ellipse: otherwise the lake clamp
+  // stopped the boat at r=0.975 in the open channel before the bank (can't move forward, and B found no shore within 5 m).
+  const inletSegs = [];
+  for (let i = 0; i < hf.river.length - 1; i++) {
+    const a = hf.river[i], b = hf.river[i + 1];
+    if (a.x < 340 || b.x < 340 || a.water < LEVEL - 0.05 || b.water < LEVEL - 0.05) continue;
+    inletSegs.push([a, b]);
+  }
+  const inInlet = (lx, lz) => {
+    for (const [a, b] of inletSegs) {
+      const vx = b.x - a.x, vz = b.z - a.z, l2 = vx * vx + vz * vz || 1e-9;
+      let t = ((lx - a.x) * vx + (lz - a.z) * vz) / l2;
+      t = Math.max(0, Math.min(1, t));
+      const dx = lx - (a.x + vx * t), dz = lz - (a.z + vz * t);
+      const half = (a.w + (b.w - a.w) * t) * 0.5 + 0.8;
+      if (dx * dx + dz * dz < half * half) return true;
+    }
+    return false;
+  };
   const moorW = toWorld(MOOR.x, MOOR.z);
   const pos = new THREE.Vector3(moorW[0], LEVEL, moorW[1]);
   // face roughly towards the lake centre (world direction from local delta: -delta)
@@ -71,7 +90,8 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
         const lx = lx0 + Math.cos(a) * d, lz = lz0 + Math.sin(a) * d;
         if (lakeR(lx, lz) < 1.02) continue;
         const h = hf.height(lx, lz);
-        if (h < LEVEL + 0.25 || h > LEVEL + 6) continue;
+        // accept the low banks of the inlet too (they sit just above the lake surface)
+        if (h < LEVEL + 0.05 || h > LEVEL + 6) continue;
         const [wx, wz] = toWorld(lx, lz);
         const dist = Math.hypot(wx - pos.x, wz - pos.z);
         if (dist < bestD) {
@@ -211,7 +231,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
       // ease off when the bow is running at the bank
       const ahead = 4.6 + 1.7 * sp0;
       const alx = clx0 - Math.sin(yaw) * ahead, alz = clz0 - Math.cos(yaw) * ahead;
-      const assist = Math.min(1, Math.max(0, (lakeR(alx, alz) - 0.78) / 0.18));
+      const assist = inInlet(alx, alz) ? 0 : Math.min(1, Math.max(0, (lakeR(alx, alz) - 0.78) / 0.18));
       const shallowAhead = hf.height(alx, alz) > LEVEL - 0.55 ? 1 : 0;
       if (target > 0) target *= 1 - 0.55 * Math.max(assist, shallowAhead);
       const helm = Math.max(0.32, 0.37 + 0.58 * Math.min(1, sp0 / 2.5) - 0.023 * sp0);
@@ -225,7 +245,8 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
       const [lx, lz] = toLocal(nx, nz);
       const r = lakeR(lx, lz);
       const ground = hf.height(lx, lz);
-      const clamped = r > 0.975 || ground > LEVEL - 0.28;
+      const inlet = inInlet(lx, lz);
+      const clamped = (!inlet && r > 0.975) || ground > LEVEL - 0.28;
       if (!clamped) { pos.x = nx; pos.z = nz; }
       else {
         // slide along the shore: keep tangential motion only
@@ -237,7 +258,7 @@ export async function createLakeBoat({ scene, camera, hf, canvas, renderer }) {
         const tang = dx * nxN + dz * nzN;
         const tx = pos.x + nxN * tang, tz = pos.z + nzN * tang;
         const [tlx, tlz] = toLocal(tx, tz);
-        if (lakeR(tlx, tlz) <= 0.985 && hf.height(tlx, tlz) <= LEVEL - 0.28) { pos.x = tx; pos.z = tz; }
+        if ((lakeR(tlx, tlz) <= 0.985 || inInlet(tlx, tlz)) && hf.height(tlx, tlz) <= LEVEL - 0.28) { pos.x = tx; pos.z = tz; }
         speed *= 0.55;
       }
       // gentle bob
