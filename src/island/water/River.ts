@@ -519,7 +519,11 @@ export class River {
     // normal field carries the short crests)
     // keep the rendered wave field near the boat: fade the displacement / normal / crest shading out over ~5-13 m
     const dB = q.sub(wakePatchU.boat);
-    const wRange = float(1).sub(smoothstep(16.0, 100.0, dot(dB, dB)));
+    // Only render the wake behind the stern (qy < -1.3): suppress the wide wave bands that used to radiate from the
+    // hull sides while the boat was moving.
+    const qy = dot(dB, wakePatchU.dir);
+    const wBehind = float(1).sub(smoothstep(-2.3, -1.3, qy));
+    const wRange = wBehind.mul(float(1).sub(smoothstep(16.0, 100.0, dot(dB, dB))));
     const wSlope = clamp(vec2(
       hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
       hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
@@ -533,7 +537,9 @@ export class River {
     // the wake targets store signed height biased by +0.25 (see boatWake.ts); heights are relative to it. The
     // displacement is amplified for our coarser lake lattice so the crests read clearly beside the boat.
     const dBv = qv.sub(wakePatchU.boat);
-    const wRangeV = float(1).sub(smoothstep(16.0, 100.0, dot(dBv, dBv)));
+    const qyv = dot(dBv, wakePatchU.dir);
+    const behindV = float(1).sub(smoothstep(-2.3, -1.3, qyv));
+    const wRangeV = behindV.mul(float(1).sub(smoothstep(16.0, 100.0, dot(dBv, dBv))));
     // sierra wakeGain (motor .61, reduced to .37 past ~6 m) with a small visibility factor for our coarser lattice
     const wakeGain = float(0.61).mul(float(1).sub(smoothstep(12.0, 36.0, dot(dBv, dBv)).mul(0.39)));
     const wHV = mix(texture(wakeRT0.texture, patchUVv), texture(wakeRT1.texture, patchUVv), wakePatchU.which)

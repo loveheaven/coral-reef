@@ -37,6 +37,7 @@ export const wakePatchU = {
   invCell: uniform(1 / WAKE_CELL),
   which: uniform(0),
   boat: uniform(new THREE.Vector2()),
+  dir: uniform(new THREE.Vector2(1, 0)),
 };
 
 // shared simulation uniforms
@@ -247,6 +248,7 @@ function setPose(x, z, s, c) {
   U.shift.value.set(sx / WAKE_N, sz / WAKE_N);
   U.pose.value.set(x - ox, z - oz, s, c);
   wakePatchU.boat.value.set(x, z);
+  wakePatchU.dir.value.set(s, c);
   wakePatchU.origin.value.set(ox, oz);
 }
 
