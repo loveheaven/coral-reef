@@ -600,7 +600,7 @@ export class River {
     const fB = texture(laceTex, q.div(0.95).add(vec2(t.mul(-0.08), t.mul(0.06))));
     // shoreline foam: only a thin lace right at the waterline (the lake bed is shallow over the outer ring, so a wide
     // depth band turned whole swimming areas into a white net)
-    const band = smoothstep(0.30, 0.03, depth).mul(smoothstep(0.0, 0.035, depth));
+    const band = smoothstep(0.22, 0.03, depth).mul(smoothstep(0.0, 0.035, depth));
     const foam = band.mul(smoothstep(0.48, 0.82, fA.a.add(fB.b.mul(0.4)).div(1.4))).mul(0.45);
     // wake: sierra-water style — fresh aerated foam rafts breaking up over textured grains, then older foam only in
     // islands, over a light-scattering bubble cloud (milky teal) rather than a flat white sheet
