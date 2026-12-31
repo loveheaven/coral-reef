@@ -619,14 +619,33 @@ export class River {
     const wH = wS.x.mul(wIn).mul(wRange);
     const wLat = dot(dB, vec2(wakePatchU.dir.y.negate(), wakePatchU.dir.x));
     const aft = qy.negate().sub(2.05);
-    // sierra core: the narrow central prop jet just aft of the transom carries air but almost no surface foam
+    // sierra core: the narrow central prop jet just aft of the transom carries air but almost no surface foam.
+    // Kept gentle (0.45) rather than sierra's 0.97: a hard clear of the centre split the wake into three visible
+    // columns (two chine arms + a central remnant) when seen from directly above.
     const core = float(1).sub(smoothstep(0.27, 0.89, abs(wLat).add(grainC.mul(0.27))))
       .mul(float(1).sub(smoothstep(0.06, 1.42, aft)));
+    // Lateral wake envelope: a single V-shaped band that widens with distance astern. The three rendering
+    // channels are filled across this band so the two chine arms read as the edges of ONE breaking trail.
+    // The two chine arms reach |wLat| ~2.5 by qy=-8 and ~3.5 farther back, so the band must widen faster
+    // than their divergence to enclose both (a narrower band cut the arms off and changed nothing).
+    const spread = float(1.6).add(max(float(0), qy.negate().sub(2)).mul(0.30));
+    const wBand = float(1).sub(smoothstep(spread, spread.add(1.8), abs(wLat))).mul(wBehind);
+    // Continuity derived from the band itself, NOT from the (wRange-attenuated) RT values: the chine arms
+    // reach 10-16 m astern where wRange has already faded foam/air to zero, so any fill gated on those values
+    // leaves the three columns separated. Grain modulation keeps it a broken, lacy film instead of a flat sheet.
+    const astern = qy.negate();
+    const wTrail = float(1).sub(smoothstep(14.0, 24.0, astern));
+    // a continuous milky floor (sierra's aerated cloud) with lacy variation on top: pure lacy gating left a
+    // dark gap between the two arms, so from above it still read as three separated columns
+    const wFill = wBand.mul(wTrail).mul(mix(float(0.22), float(1), smoothstep(0.26, 0.70, grain)));
     // (1) aerated: milky bubble cloud below the film, its optical depth set by the entrained air
     const wBody = clamp(wAir.mul(0.6).add(grain.sub(0.5).mul(0.28)).add(clump.mul(0.22)), 0, 1);
     const wThick = max(float(0), wBody.sub(0.16));
     const wTau = wThick.mul(wThick).mul(48).mul(min(thick, 0.24));
-    const wAlpha = wTau.div(wTau.add(1)).mul(wRange);
+    // aerated cloud also fills the whole wake band (subsurface continuity under the separated surface arms)
+    // continuity is carried mostly by the milky-teal bubble cloud, not the white foam film (a strong white
+    // fill reads as a flat opaque sheet from above and hurts the mirror-like clarity of the lake)
+    const wAlpha = max(wTau.div(wTau.add(1)).mul(wRange), wFill.mul(0.82));
     const wFace = clamp(float(0.63).add(max(float(0), dot(N0, sun)).mul(0.84)), 0.29, 1.46);
     const wMint = mix(vec3(0.012, 0.046, 0.044), vec3(0.061, 0.17, 0.135), lit);
     const wPearl = mix(vec3(0.106, 0.161, 0.164), vec3(0.36, 0.518, 0.47), lit);
@@ -640,7 +659,9 @@ export class River {
     const fresh = smoothstep(-0.084, 0.302, rafts.add(wAir.sub(0.18).mul(0.058)));
     const islands = wFoam.mul(0.88).add(wAir.mul(0.22)).add(mass.mul(0.65)).add(clump.mul(0.79)).add(grainC.mul(0.56));
     const aged = smoothstep(0.12, 0.40, islands).mul(smoothstep(0.015, 0.14, wFoam.add(wAir.mul(0.145))));
-    const wDensity = float(1).sub(core.mul(0.97)).mul(max(aged.mul(0.34), fresh.mul(wBreaking).mul(0.50)));
+    // continuous film across the band: the separated arms are joined by grain-modulated foam in between
+    const wDensity = float(1).sub(core.mul(0.45)).mul(
+      max(aged.mul(0.34), fresh.mul(wBreaking).mul(0.50)).add(wFill.mul(0.28)));
     // foamIllumination: shade-dark foam brightens to near white in sun, modulated by the transported grain
     const foamLight = mix(lit, float(1), wBreaking.mul(0.08));
     const foamCol = mix(vec3(0.15, 0.21, 0.25), vec3(0.79, 0.87, 0.864), foamLight)
@@ -651,9 +672,11 @@ export class River {
       .mul(smoothstep(0.05, 0.34, tke.add(length(wSlope).mul(0.28))))
       .mul(float(0.32).add(float(0.68).mul(smoothstep(0.1, 0.47, dot(N0, sun)))));
     const through = smoothstep(0.09, 0.96, dot(V.negate(), sun));
-    const crestLight = vec3(0.052, 0.424, 0.316).mul(thin).mul(through).mul(lit).mul(float(1).sub(F));
     // wave form: light crests, darken troughs from the signed wake height
     const wCrest = smoothstep(0.028, 0.085, wH);
+    // crest light spans the whole wake band so both shoulders glow as the edges of one breaking wave
+    const crestLight = vec3(0.062, 0.50, 0.37).mul(max(thin, wFill.mul(0.50)))
+      .mul(through).mul(lit).mul(float(1).sub(F)).mul(mix(float(0.45), float(1), wBand));
     const wTrough = smoothstep(0.022, 0.075, wH.negate());
     const waterBase: N = mix(jade.mul(float(1).sub(T)), wBounce, wAlpha);
     const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.16))).add(vec3(0.016, 0.022, 0.021).mul(wCrest));
