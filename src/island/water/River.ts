@@ -458,9 +458,9 @@ export class River {
 
   private buildLake() {
     const cx = LAKE.p[0], cz = LAKE.p[1], mx = LAKE.rx + 12, mz = LAKE.rz + 12;
-    // 0.8 m lattice: resolves the ~4 m boat wake crests (displaced in the vertex shader); the old 2.5 m grid would
+    // 0.6 m lattice: resolves the boat wake crests (displaced in the vertex shader); the old 2.5 m grid would
     // alias them away and leave only the foam visible
-    const step = 0.8;
+    const step = 0.6;
     const nx = Math.ceil((2 * mx) / step), nz = Math.ceil((2 * mz) / step);
     const pos: number[] = [], idx: number[] = [];
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
@@ -515,19 +515,23 @@ export class River {
       wWhich,
     );
     // sierra wavelet(): (left - right) * 0.48 / cell, clamped to +/-0.57; this is the proper height-field normal sign
+    // amplified a little over sierra's 0.48/cell (our mesh is coarser than their 0.17 m near-hull refinement, so the
+    // normal field carries the short crests)
     const wSlope = clamp(vec2(
       hAt(vec2(we.x.negate(), 0)).sub(hAt(vec2(we.x, 0))),
       hAt(vec2(0, we.y.negate())).sub(hAt(vec2(0, we.y))),
-    ).mul(float(0.48).mul(wakePatchU.invCell)).mul(wIn), vec2(-0.57), vec2(0.57));
+    ).mul(float(1.2).mul(wakePatchU.invCell)).mul(wIn), vec2(-1.2), vec2(1.2));
     // displace the lake surface geometrically by the wake height (sierra water.js: world.y += wakeMap.r * wakeGain,
     // motor gain .61), so the diverging shoulders exist as real crests instead of only a normal perturbation
     const qv = positionLocal.xz;
     const patchUVv = qv.sub(wakePatchU.origin).mul(wakePatchU.invExtent).add(0.5);
     const wInV = smoothstep(0.0, 0.02, patchUVv.x).mul(smoothstep(1.0, 0.98, patchUVv.x))
       .mul(smoothstep(0.0, 0.02, patchUVv.y)).mul(smoothstep(1.0, 0.98, patchUVv.y));
+    // the wake targets store signed height biased by +0.25 (see boatWake.ts); heights are relative to it. The
+    // displacement is amplified for our coarser lake lattice so the crests read clearly beside the boat.
     const wHV = mix(texture(wakeRT0.texture, patchUVv), texture(wakeRT1.texture, patchUVv), wakePatchU.which)
-      .x.mul(wInV).mul(0.61);
-    m.positionNode = vec3(positionLocal.x, positionLocal.y.add(wHV), positionLocal.z);
+      .x.mul(wInV).mul(2.2);
+    m.positionNode = positionLocal.add(vec3(0, wHV, 0));
     const lakeMask = Fn(() => {
       Discard(dx.mul(dx).add(dz.mul(dz)).greaterThan(1.30 * 1.30));
       Discard(ground.greaterThan(LAKE.level + 0.03));
@@ -569,7 +573,7 @@ export class River {
     const mNdc = mClip.xy.div(mClip.w.max(1e-4));
     // wave normals warp the mirror lookup (the flat water keeps the old tiny offset; a fresh wake slope ~0.3 gives
     // a pronounced wave distortion instead of an unchanged reflection)
-    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.085), N0.z.negate().mul(0.085)));
+    const mUv0 = mNdc.mul(0.5).add(0.5).add(vec2(N0.x.negate().mul(0.28), N0.z.negate().mul(0.28)));
     const mUv = vec2(mUv0.x, mix(mUv0.y, float(1).sub(mUv0.y), lakeMirrorU.flip));
     const mOn = smoothstep(0.0, 0.06, mUv.x).mul(smoothstep(1.0, 0.94, mUv.x))
       .mul(smoothstep(0.0, 0.06, mUv.y)).mul(smoothstep(1.0, 0.94, mUv.y))
@@ -593,10 +597,16 @@ export class River {
     const wBreaking = smoothstep(0.109, 0.348, wAir).mul(smoothstep(0.034, 0.157, wFoam));
     const fresh = smoothstep(0.28, 0.62, wFoam).mul(smoothstep(0.25, 0.72, grain.add(wFoam.mul(0.15)))).mul(wBreaking);
     const aged = smoothstep(0.42, 0.78, grain.mul(0.65).add(wClump.mul(0.35)).add(wAir.mul(0.15))).mul(smoothstep(0.06, 0.34, wFoam));
-    const wDensity = fresh.max(aged.mul(0.72)).mul(0.46);
+    const wDensity = fresh.max(aged.mul(0.72)).mul(0.40);
     const wAirMix = clamp(wAir.mul(0.85), 0, 0.62);
     const bubbleCol = vec3(0.05, 0.11, 0.125).add(vec3(0.075, 0.115, 0.10).mul(grain));
-    const water: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));
+    // wave form: light the crests and darken the troughs from the signed wake height so the wave bands read clearly
+    // even when the surface is viewed against a uniform sky/reflection
+    const wH = wS.x.mul(wIn);
+    const wCrest = smoothstep(0.006, 0.055, wH);
+    const wTrough = smoothstep(0.006, 0.055, wH.negate());
+    const waterBase: N = mix(jade.mul(float(1).sub(T)), bubbleCol, wAirMix.mul(0.58).mul(smoothstep(0.2, 0.8, grain.add(0.3))));
+    const water: N = waterBase.mul(float(1).sub(wTrough.mul(0.42))).add(vec3(0.075, 0.10, 0.095).mul(wCrest));
     const foamCol = vec3(0.60, 0.69, 0.68).mul(mix(float(0.60), float(1.08), grain));
     const foamAll = max(foam, wDensity);
     const surface = mix(mix(water, vec3(0.84, 0.88, 0.88), foam), foamCol, wDensity);
@@ -606,9 +616,11 @@ export class River {
     m.metalnessNode = float(0);
     m.normalNode = transformNormalToView(N0);
     const skyE = varying(whiteSky()).mul(0.95);
-    m.emissiveNode = bed.mul(float(1).sub(F)).mul(notFoam)
-      .add(mirror.mul(F).mul(notFoam))
+    const waveDark = float(1).sub(wTrough.mul(0.30));
+    m.emissiveNode = bed.mul(float(1).sub(F)).mul(notFoam).mul(waveDark)
+      .add(mirror.mul(F).mul(notFoam).mul(waveDark))
       .add(water.mul(skyE).mul(notFoam))
+      .add(vec3(0.11, 0.145, 0.14).mul(wCrest).mul(notFoam).mul(skyE))
       .add(foamCol.mul(wDensity).mul(skyE))
       .add(vec3(0.84, 0.88, 0.88).mul(foam).mul(skyE));
     m.opacityNode = lakeMask;

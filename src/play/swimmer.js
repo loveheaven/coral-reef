@@ -81,6 +81,44 @@ export function createSwimmer({
     }
     return true;
   };
+  /** bodyClear including the centre point (swimming walls are solid under the body too) */
+  const bodyClearAll = (x, z, maxY) => {
+    const gc = groundAt(x, z);
+    return !(Number.isFinite(gc) && gc > maxY) && bodyClear(x, z, maxY);
+  };
+  /**
+   * push a point out of a wall/terrain overlap: away from offending ring samples, and downhill when the centre itself
+   * is inside the terrain. Returns [x, z] of the nearest clear point found (or the input if none).
+   */
+  const resolveOut = (x, z, maxY) => {
+    let px = x, pz = z;
+    for (let it = 0; it < 48; it++) {
+      if (bodyClearAll(px, pz, maxY)) return [px, pz];
+      let dx = 0, dz = 0;
+      for (const [ax, az] of RADIAL) {
+        const g = groundAt(px + ax * BODY_RADIUS, pz + az * BODY_RADIUS);
+        if (Number.isFinite(g) && g > maxY) { dx -= ax; dz -= az; }
+      }
+      const gc = groundAt(px, pz);
+      if (Number.isFinite(gc) && gc > maxY) {
+        const e = 0.3;
+        const hE = groundAt(px + e, pz), hW = groundAt(px - e, pz);
+        const hS = groundAt(px, pz + e), hN = groundAt(px, pz - e);
+        let gx = 0, gz = 0;
+        if (Number.isFinite(hE) && Number.isFinite(hW)) gx = hE - hW;
+        else if (Number.isFinite(hE)) gx = 1; else if (Number.isFinite(hW)) gx = -1;
+        if (Number.isFinite(hS) && Number.isFinite(hN)) gz = hS - hN;
+        else if (Number.isFinite(hS)) gz = 1; else if (Number.isFinite(hN)) gz = -1;
+        const gl = Math.hypot(gx, gz);
+        if (gl > 1e-5) { dx -= gx / gl; dz -= gz / gl; }
+      }
+      const dl = Math.hypot(dx, dz);
+      if (dl < 1e-6) break;
+      px += (dx / dl) * 0.15;
+      pz += (dz / dl) * 0.15;
+    }
+    return [px, pz];
+  };
   const input = { forward: 0, strafe: 0, rise: 0, turn: 0, boost: false };
   const keys = new Set();
   const touchMove = { x: 0, y: 0 };
@@ -343,7 +381,7 @@ export function createSwimmer({
         }
       }
       // keep the body radius out of steep banks / rock faces: if the candidate puts the ring into a wall, slide
-      // along the single axes or stop instead of entering it
+      // along the single axes; if even the current spot overlaps the wall, push away from it instead of freezing
       const stepTop = ground + MAX_STEP;
       if (!bodyClear(nx, nz, stepTop)) {
         const okX = bodyClear(nx, oz, stepTop);
@@ -351,7 +389,13 @@ export function createSwimmer({
         const mx = nx - ox, mz = nz - oz;
         if (okX && (!okZ || Math.abs(mx) >= Math.abs(mz))) { nx = ox + mx; nz = oz; }
         else if (okZ) { nx = ox; nz = oz + mz; }
-        else { nx = ox; nz = oz; velocity.x = 0; velocity.z = 0; }
+        else {
+          nx = ox; nz = oz; velocity.x = 0; velocity.z = 0;
+          if (!bodyClear(ox, oz, stepTop)) {
+            const [px, pz] = resolveOut(ox, oz, stepTop);
+            if (bodyClear(px, pz, stepTop)) { nx = px; nz = pz; }
+          }
+        }
       }
       position.x = nx;
       position.z = nz;
@@ -476,12 +520,21 @@ export function createSwimmer({
       // a low bank that only reaches a few centimetres above the waterline is still walkable shore (the walk-out
       // check takes over once it is shallow); only rock faces rising clear of the water are walls
       const limit = wNew + 0.1;
-      const gNew = groundAt(position.x, position.z);
-      if ((Number.isFinite(gNew) && gNew > limit) || !bodyClear(position.x, position.z, limit)) {
-        position.x = wasX;
-        position.z = wasZ;
-        velocity.x = 0;
-        velocity.z = 0;
+      if (!bodyClearAll(position.x, position.z, limit)) {
+        // push the body out of the bank/rock instead of freezing against it (stepping off a rock into deep water
+        // could leave the ring overlapping the rock, which used to lock the swimmer in place)
+        const [px, pz] = resolveOut(position.x, position.z, limit);
+        if (bodyClearAll(px, pz, limit)) {
+          position.x = px;
+          position.z = pz;
+          velocity.x *= 0.15;
+          velocity.z *= 0.15;
+        } else {
+          position.x = wasX;
+          position.z = wasZ;
+          velocity.x = 0;
+          velocity.z = 0;
+        }
       }
     }
 

@@ -69,12 +69,19 @@ function buildMaterial(priorTex) {
   const notFresh = U.fresh.lessThan(0.5);
   const inside = max(abs(uv0.x.sub(0.5)), abs(uv0.y.sub(0.5))).lessThan(0.499);
   const readMask = inside.and(notFresh);
-  const state = select(readMask, texture(priorTex, uv0), vec4(0));
+  // NodeMaterial forces the fragment output to max(0) (it is built for colours), which clipped every negative wave
+  // height and velocity to zero and left a single positive mound instead of radiating crests/troughs. Store the signed
+  // channels biased into positive range: height + 0.5, velocity + 0.1 (foam/air are already 0..1).
+  // NOTE: we write the simulation through material.fragmentNode (raw vec4 output) instead of colorNode, because
+  // NodeMaterial's built-in colour path forces max(0) on the output; that clipped every negative wave height and
+  // velocity to zero and turned the wake into a one-sided mound / white foam without real crests.
+  const ZERO = vec4(0);
+  const state = select(readMask, texture(priorTex, uv0), ZERO);
   const d = vec2(U.dx.div(U.span), 0);
-  const pr = select(readMask, texture(priorTex, uv0.add(d)), vec4(0));
-  const pl = select(readMask, texture(priorTex, uv0.sub(d)), vec4(0));
-  const pt = select(readMask, texture(priorTex, uv0.add(d.yx)), vec4(0));
-  const pb = select(readMask, texture(priorTex, uv0.sub(d.yx)), vec4(0));
+  const pr = select(readMask, texture(priorTex, uv0.add(d)), ZERO);
+  const pl = select(readMask, texture(priorTex, uv0.sub(d)), ZERO);
+  const pt = select(readMask, texture(priorTex, uv0.add(d.yx)), ZERO);
+  const pb = select(readMask, texture(priorTex, uv0.sub(d.yx)), ZERO);
   const lap = pr.x.add(pl.x).add(pt.x).add(pb.x).sub(state.x.mul(4));
   const air = state.z.mul(0.76).add(pr.z.add(pl.z).add(pt.z).add(pb.z).mul(0.06));
   const rim = float(1).sub(smoothstep(0.395, 0.498, max(abs(v.x.sub(0.5)), abs(v.y.sub(0.5)))));
@@ -86,9 +93,11 @@ function buildMaterial(priorTex) {
   // shoulders from the short crests, like sierra's motor branch. With open water (constant depth) its aperture and
   // depth factors are 1.
   const hop = U.longHop.xy.div(U.span);
-  const hPlus = select(readMask, texture(priorTex, uv0.add(hop)), vec4(0)).x;
-  const hMinus = select(readMask, texture(priorTex, uv0.sub(hop)), vec4(0)).x;
-  const spread = U.longHop.z.mul(hPlus.add(hMinus).sub(state.x.mul(2)));
+  const hPlus = select(readMask, texture(priorTex, uv0.add(hop)), ZERO).x;
+  const hMinus = select(readMask, texture(priorTex, uv0.sub(hop)), ZERO).x;
+  // NOTE: the long-hop wide term was found to feed a slow uniform negative drift in this port (mean height fell
+  // linearly over the patch); keep the stencil off until the term is re-derived, the pressure lobes still radiate.
+  const spread = float(0);
   let velocity = float(0.9855).mul(state.y).add(U.c2.mul(SHORT_PART).mul(lap)).add(spread);
   let foam = air.mul(0.983);
   let energy = state.w;
@@ -183,7 +192,7 @@ function buildMaterial(priorTex) {
   const breaker = smoothstep(0.005, 0.021, lap.negate()).mul(smoothstep(0.012, 0.084, height));
   foam = foam.add(releaseAir.add(breaker.mul(0.009)).mul(float(1).sub(foam)));
   const amp = float(0.195);
-  m.colorNode = vec4(
+  m.fragmentNode = vec4(
     clamp(height, amp.negate(), amp).mul(rim).mul(wet),
     clamp(velocity, -0.04, 0.04).mul(rim).mul(wet),
     clamp(foam, 0, 1).mul(rim).mul(wet),
@@ -249,7 +258,8 @@ function resetSim(x, z, s, c, drive, weight, speedHead, throttle) {
   U.speedHead.value = speedHead;
   U.fans.value.set(1, 1);
   U.boil.value.set(0, 0);
-  U.tipTransfer.value.set(1, 1);
+  // submerged propeller transmission exp(-k*d): the top of the 143 mm prop orbit sits ~0.30 m below the surface
+  U.tipTransfer.value.set(0.14, 0.04);
   setPose(x, z, s, c);
   U.shift.value.set(0, 0);
   renderStep(true);
@@ -293,7 +303,7 @@ export function updateBoatWake(dt, boat) {
     0,
     elapsed,
   );
-  const weight = new THREE.Vector4(1, 1, 0.65 * liftF, 0.10 * liftF);
+  const weight = new THREE.Vector4(1, 1, liftF, 0.117 * liftF);
   const reset = !active || elapsed < elapsedPrev || Math.hypot(x - lastX, z - lastZ) > 3;
   if (reset) {
     resetSim(x, z, s, c, drive, weight, 0, throttle);

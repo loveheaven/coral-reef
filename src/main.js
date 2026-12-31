@@ -274,9 +274,10 @@ async function main() {
     // as if Sasha vanished on entry
     return poolSurfaceAt(lx, lz) > -Infinity || riverStreamAt(lx, lz) > -Infinity || inLake(lx, lz);
   };
-  // One rule for every water body (sea, lake, pool, river): stand on the bed while the water is at most 0.35 m deep,
-  // swim above that. The avatar's root is kept on the bed in shallow float water so nothing sinks into the ground.
-  const wadeDepth = () => 0.35;
+  // One rule for every water body: stand/walk on the bed up to 1.2 m deep, float above that. The Treading Water pose
+  // puts the avatar's root 1.18 m under the waterline, so floating only starts once the water is deep enough for that
+  // pose to stay above the bed (no bed-clamped treading with half the body out of the water).
+  const wadeDepth = () => 1.2;
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater, wadeDepth });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, waterBottom, boat: lakeBoat });
   scene.add(sashaAvatar.holder);
