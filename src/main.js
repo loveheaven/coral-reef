@@ -220,16 +220,12 @@ async function main() {
     const rw = riverWaterAt(lx, lz);
     return rw > -Infinity && (!inLake(lx, lz) || rw > LAKE.level + 0.05) ? rw : -Infinity;
   };
+  // Inland water (lake, pool, river) keeps the real bed here instead of being cut at a shallow depth threshold: the
+  // swimmer wades on the bed up to wadeDepth() and only swims beyond it (a 0.3 m shelf used to force treading water).
   const islandGround = (x, z) => {
     const reef = islandGroundAt(x, z);
     const [lx, lz] = toIslandLocal(x, z);
-    let ported = projectIsland.hf.height(lx, lz);
-    if (inLake(lx, lz)) {
-      if (riverStreamAt(lx, lz) === -Infinity && ported < LAKE.level - 0.3) ported = -Infinity;
-    } else {
-      const pw = poolWaterAt(lx, lz);
-      if (pw > -Infinity && ported < pw - 0.3) ported = -Infinity;
-    }
+    const ported = projectIsland.hf.height(lx, lz);
     const g = Math.max(reef, ported, islandDeckAt(x, z));
     return g > -0.6 ? g : -Infinity;
   };
@@ -278,9 +274,11 @@ async function main() {
     // as if Sasha vanished on entry
     return poolSurfaceAt(lx, lz) > -Infinity || riverStreamAt(lx, lz) > -Infinity || inLake(lx, lz);
   };
+  // Fresh water is waded on the bed up to 1 m deep (the old river channel and the lake's shallows/east inlet);
+  // deeper water is swimming. The sea shore keeps the original shallow wade limit.
   const wadeDepth = (x, z) => {
     const [lx, lz] = toIslandLocal(x, z);
-    return riverStreamAt(lx, lz) > -Infinity ? 0.9 : 0.35;
+    return poolSurfaceAt(lx, lz) > -Infinity || riverStreamAt(lx, lz) > -Infinity || inLake(lx, lz) ? 1.0 : 0.35;
   };
   const swimmer = createSwimmer({ camera, element: canvas, coralTop, islandGround, islandWaterLevel: waterHeight, waterBottom, noDive: inlandWater, wadeDepth });
   const sashaAvatar = await createSashaAvatar({ camera, swimmer, islandGround, sandAt, waterAt: waterHeight, waterBottom, boat: lakeBoat });
