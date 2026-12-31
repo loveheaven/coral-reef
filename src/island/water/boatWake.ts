@@ -101,7 +101,7 @@ function buildMaterial(priorTex) {
   // whole 38 m patch, which read as a wake covering the entire lake instead of trailing behind the boat
   const spread = U.longHop.z.mul(0.35).mul(hPlus.add(hMinus).sub(state.x.mul(2)));
   let velocity = float(0.9855).mul(state.y).add(U.c2.mul(SHORT_PART).mul(lap)).add(spread);
-  let foam = air.mul(0.983);
+  let foam = air.mul(0.965);
   let energy = state.w;
 
   // ---- hull-local coordinates: q.x across, q.y along the bow
@@ -172,7 +172,7 @@ function buildMaterial(priorTex) {
 
   const corners = vec2(x.sub(0.63), q.y.add(1.98)).div(vec2(0.167, 0.24));
   const sideJets = exp(dot(corners, corners).negate());
-  const churn = railImpact.mul(0.184).add(sideJets.mul(0.068)).mul(mix(heel, fan, 0.7))
+  const churn = railImpact.mul(0.06).add(sideJets.mul(0.022)).mul(mix(heel, fan, 0.7))
     .mul(pressureLoad).mul(float(1).add(pulses.mul(0.177))).mul(srcMask);
   foam = foam.add(clamp(churn, 0, 1).mul(float(1).sub(foam)));
 
